@@ -15,6 +15,7 @@ import { chooseAiAction } from './ai.js'
 import { ART, HERO_RIM } from './art.js'
 import { clockIcon, skillGlyph, speakerIcon } from './icons.js'
 import { createAudio } from './audio.js'
+import { readScrollAnchors, writeScrollAnchors } from './scroll-anchor.js'
 
 const FAST = new URLSearchParams(location.search).has('instant')
 const STEP_MS = FAST ? 20 : 560
@@ -55,6 +56,13 @@ function floater(key, floaters) {
   return `<span class="floater ${cls}">${text}</span>`
 }
 
+function releaseFocus(container) {
+  const active = document.activeElement
+  if (!active || active === document.body || active === document.documentElement) return
+  if (typeof active.blur !== 'function' || !container.contains(active)) return
+  active.blur()
+}
+
 export function mount(root) {
   const audio = createAudio()
   let screen = 'select'
@@ -76,10 +84,17 @@ export function mount(root) {
   })
 
   function render() {
+    // innerHTML 會拆掉節點，捲動位置一併歸零。先記住錨點，重畫後補回仍在畫面上的區塊。
+    const anchors = readScrollAnchors(root)
+    const pageX = window.scrollX
+    const pageY = window.scrollY
+    releaseFocus(root)
     syncIntent()
     root.innerHTML = shell(screen === 'select' ? selectHtml() : battleHtml())
+    writeScrollAnchors(root, anchors)
     const log = root.querySelector('.log-list')
     if (log) log.scrollTop = log.scrollHeight
+    if (window.scrollX !== pageX || window.scrollY !== pageY) window.scrollTo(pageX, pageY)
   }
 
   function syncIntent() {
@@ -392,7 +407,7 @@ export function mount(root) {
     return `
       <div class="select-screen">
         <p class="lede">進場前選定角色。第 1 回合盲局鎖技能，結算後揭曉身分。重新整理即開新局。</p>
-        <div class="hero-grid">
+        <div class="hero-grid" data-scroll-anchor="heroes">
           ${HERO_LIST.map((hero) => `
             <button class="hero-card rim${picked === hero.id ? ' selected' : ''}" type="button" data-action="pick" data-hero="${hero.id}" data-testid="hero-${hero.id}" aria-pressed="${picked === hero.id}" style="--rim:${HERO_RIM[hero.id]}">
               ${portrait(ART.heroes[hero.id], HERO_RIM[hero.id], hero.name)}
@@ -696,7 +711,7 @@ export function mount(root) {
     }).join('')
     return `
       <div class="overlay">
-        <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="rules-title">
+        <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="rules-title" data-scroll-anchor="rules">
           <h2 id="rules-title">規則速查</h2>
           <div class="rules-copy">
             <p>玩家對電腦，各選 1 名角色。大防禦消耗 1 能量、防禦 3：擋下重擊時能量淨差 +2，對上輕擊則能量持平。初始血量 10、能量 4。每回合打出 1 張牌，第 2 回合起可再宣告 1 次主動技能。</p>
@@ -729,7 +744,7 @@ export function mount(root) {
             <details open>
               <summary>5×5 基礎對撞損益矩陣</summary>
               <p>玩家視角。正數為玩家賺、負數為玩家虧。能量淨差＝對手消耗 − 玩家消耗；發呆視為消耗 −1。不含角色技能與自然回能。</p>
-              <div class="matrix-wrap">
+              <div class="matrix-wrap" data-scroll-anchor="rules-matrix">
                 <table>
                   <thead><tr><th>玩家＼電腦</th>${header}</tr></thead>
                   <tbody>${rows}</tbody>
