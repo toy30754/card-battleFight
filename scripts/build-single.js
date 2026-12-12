@@ -16,7 +16,7 @@ function stripModule(source) {
     .replace(/^export\s+(?=function|const|class|let|var|async)/gm, '')
 }
 
-const order = ['data.js', 'art.js', 'engine.js', 'ai.js', 'icons.js', 'audio.js', 'ui.js']
+const order = ['data.js', 'art.js', 'engine.js', 'ai.js', 'icons.js', 'audio.js', 'scroll-anchor.js', 'ui.js']
 let bundled = order.map((name) => stripModule(readFileSync(resolve(root, 'src', name), 'utf8'))).join('\n')
 for (const file of readdirSync(resolve(root, 'assets'))) {
   if (!file.endsWith('.webp')) continue
