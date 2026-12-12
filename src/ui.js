@@ -1,8 +1,7 @@
-import { CARD_LIST, CARDS, HEROES, HERO_LIST, SEALABLE_IDS } from './data.js'
+import { CARDS, HEROES, HERO_LIST, SEALABLE_IDS } from './data.js'
 import {
   adjustedCost,
   applyActions,
-  baseExchangeDelta,
   cooldownRemaining,
   createMatch,
   isPassiveTurn,
@@ -16,6 +15,7 @@ import { ART, HERO_RIM } from './art.js'
 import { clockIcon, skillGlyph, speakerIcon } from './icons.js'
 import { createAudio } from './audio.js'
 import { readScrollAnchors, writeScrollAnchors } from './scroll-anchor.js'
+import { rulesModalHtml } from './rules-view.js'
 
 const FAST = new URLSearchParams(location.search).has('instant')
 const STEP_MS = FAST ? 20 : 560
@@ -72,6 +72,7 @@ export function mount(root) {
   let notice = ''
   let presentation = null
   let rulesOpen = false
+  let rulesJump = ''
   let logOpen = false
   let pickerOpen = false
   let token = 0
@@ -88,13 +89,28 @@ export function mount(root) {
     const anchors = readScrollAnchors(root)
     const pageX = window.scrollX
     const pageY = window.scrollY
+    const jump = rulesJump
+    rulesJump = ''
     releaseFocus(root)
     syncIntent()
     root.innerHTML = shell(screen === 'select' ? selectHtml() : battleHtml())
     writeScrollAnchors(root, anchors)
+    if (jump) scrollRulesTo(jump)
     const log = root.querySelector('.log-list')
     if (log) log.scrollTop = log.scrollHeight
     if (window.scrollX !== pageX || window.scrollY !== pageY) window.scrollTo(pageX, pageY)
+  }
+
+  function scrollRulesTo(id) {
+    if (!/^[a-z0-9_-]+$/i.test(id)) return
+    const sheet = root.querySelector('[data-scroll-anchor="rules"]')
+    const target = sheet?.querySelector(`[data-rules-section="${id}"]`)
+    if (!sheet || !target) return
+    const sticky = sheet.querySelector('.rg-sticky')
+    const stick = sticky ? sticky.offsetHeight : 0
+    const top = target.getBoundingClientRect().top - sheet.getBoundingClientRect().top + sheet.scrollTop - stick - 6
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    sheet.scrollTo({ top: Math.max(0, top), behavior: reduce ? 'auto' : 'smooth' })
   }
 
   function syncIntent() {
@@ -123,6 +139,13 @@ export function mount(root) {
     }
     if (action === 'close-rules') {
       rulesOpen = false
+      rulesJump = ''
+      render()
+      return
+    }
+    if (action === 'rules-jump') {
+      const id = data.target || ''
+      if (/^[a-z0-9_-]+$/i.test(id)) rulesJump = id
       render()
       return
     }
@@ -378,7 +401,7 @@ export function mount(root) {
           </div>
         </header>
         <main class="phone-body">${body}</main>
-        ${rulesOpen ? rulesModal() : ''}
+        ${rulesOpen ? rulesModalHtml() : ''}
         ${pickerOpen ? sealModal() : ''}
         ${logOpen ? logDrawer() : ''}
       </div>
@@ -692,68 +715,6 @@ export function mount(root) {
           </div>
           <div class="sheet-actions">
             <button class="solid" type="button" data-action="close-seal">取消</button>
-          </div>
-        </div>
-      </div>
-    `
-  }
-
-  function rulesModal() {
-    const header = CARD_LIST.map((card) => `<th>${esc(card.name)}</th>`).join('')
-    const rows = CARD_LIST.map((player) => {
-      const cells = CARD_LIST.map((ai) => {
-        const delta = baseExchangeDelta(player.id, ai.id)
-        const cls = delta.hp > 0 ? 'good' : delta.hp < 0 ? 'bad' : ''
-        const sign = (n) => (n > 0 ? `+${n}` : String(n))
-        return `<td class="${cls}">血 ${sign(delta.hp)} / 能 ${sign(delta.energy)}</td>`
-      }).join('')
-      return `<tr><th>${esc(player.name)}</th>${cells}</tr>`
-    }).join('')
-    return `
-      <div class="overlay">
-        <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="rules-title" data-scroll-anchor="rules">
-          <h2 id="rules-title">規則速查</h2>
-          <div class="rules-copy">
-            <p>玩家對電腦，各選 1 名角色。大防禦消耗 1 能量、防禦 3：擋下重擊時能量淨差 +2，對上輕擊則能量持平。初始血量 10、能量 4。每回合打出 1 張牌，第 2 回合起可再宣告 1 次主動技能。</p>
-            <details open>
-              <summary>對局流程</summary>
-              <ol>
-                <li>第 1 回合為盲局：隱藏對手身分，主動技能鎖定，回合開始不自然回能。</li>
-                <li>雙方鎖定後，依六步優先序同步結算。</li>
-                <li>若第 1 回合結束時雙方都還活著，揭露身分，第 2 回合起解鎖技能。</li>
-                <li>第 2 回合起，回合開始時能量 +1（不超過 10），並更新冷卻與被動倒數。</li>
-                <li>回合結束清空手牌與臨時攻防。雙方血量同時 ≤ 0 為平手。</li>
-              </ol>
-            </details>
-            <details open>
-              <summary>六步結算優先序</summary>
-              <ol>
-                <li>消耗與回能：先套用時空法師減費，再扣卡費與技能消耗，最後結算發呆的 +1 能量。</li>
-                <li>戰前回復與數值修正：聖騎士補血（上限 10）；狂戰士 +1 攻與破防 1；荊棘守衛在觸發回合 +1 防。</li>
-                <li>有效防禦 = max(0, 防禦 − 對手破防)。實際傷害 = max(0, 對手攻擊 − 有效防禦)。雙方同時扣血。</li>
-                <li>荊棘反傷：觸發回合中，對手卡牌攻擊力大於 0，且自己在上一步沒有受到傷害，才造成 1 點穿透傷害。</li>
-                <li>登記影賊的下回合封印／必抽，並讓用過的主動技能進入冷卻。</li>
-                <li>雙方 ≤ 0 為平手；只有電腦 ≤ 0 為勝利；只有玩家 ≤ 0 為敗北。</li>
-              </ol>
-            </details>
-            <details>
-              <summary>五名角色</summary>
-              ${HERO_LIST.map((hero) => `<p><b>${esc(hero.name)} · ${esc(hero.skillName)}</b>（${esc(hero.costLabel)}）<br>${esc(hero.skillDesc)}</p>`).join('')}
-              <p>冷卻以間隔回合計算。例如 CD 2 在第 2 回合施放後，第 3、4 回合冷卻，第 5 回合才能再使用。狂戰士的技能只能搭配輕擊、重擊、反擊架勢，且目前血量必須大於 1。聖騎士滿血時無法施放。影賊不能封印發呆。</p>
-            </details>
-            <details open>
-              <summary>5×5 基礎對撞損益矩陣</summary>
-              <p>玩家視角。正數為玩家賺、負數為玩家虧。能量淨差＝對手消耗 − 玩家消耗；發呆視為消耗 −1。不含角色技能與自然回能。</p>
-              <div class="matrix-wrap" data-scroll-anchor="rules-matrix">
-                <table>
-                  <thead><tr><th>玩家＼電腦</th>${header}</tr></thead>
-                  <tbody>${rows}</tbody>
-                </table>
-              </div>
-            </details>
-          </div>
-          <div class="sheet-actions">
-            <button class="gold" type="button" data-action="close-rules">關閉</button>
           </div>
         </div>
       </div>
