@@ -1,0 +1,9 @@
+{
+  "name": "card-battle",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "build": "node -e \"console.log('靜態網站，無需建置')\""
+  }
+}
