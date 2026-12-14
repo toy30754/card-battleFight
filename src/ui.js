@@ -8,6 +8,7 @@ import {
   isPassiveTurn,
   makeState,
   passiveCountdown,
+  pickOpponentId,
   reconcileIntent,
   skillAvailability,
   validateAction,
@@ -227,7 +228,7 @@ export function mount(root) {
         playCue('error')
         return
       }
-      startMatch(picked, HERO_LIST[Math.floor(Math.random() * HERO_LIST.length)].id)
+      startMatch(picked, pickOpponentId(Math.random))
       return
     }
     if (action === 'reselect') {
@@ -244,7 +245,7 @@ export function mount(root) {
       return
     }
     if (action === 'again' && match) {
-      startMatch(match.player.heroId, match.ai.heroId)
+      startMatch(match.player.heroId, pickOpponentId(Math.random, { excludeId: match.ai.heroId }))
       return
     }
     if (action === 'log') {

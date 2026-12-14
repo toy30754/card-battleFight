@@ -345,6 +345,17 @@ export function beginTurn(state, rng) {
   return state
 }
 
+/**
+ * 開局對手從五名角色均勻隨機，允許與玩家同角。
+ * 再來一局傳入上一局的對手 id 時，從其餘角色均勻重抽，保證換人。
+ * 鏡像是否允許只沿用開局規則，不另外排除玩家本人。
+ */
+export function pickOpponentId(rng, { excludeId } = {}) {
+  const pool = HERO_LIST.map((hero) => hero.id).filter((id) => id !== excludeId)
+  if (!pool.length) throw new Error('沒有可選的對手')
+  return pool[Math.floor(rng() * pool.length)]
+}
+
 export function createMatch({ playerHeroId, aiHeroId, rng }) {
   const state = makeState({ turn: 1, isRevealed: false, player: playerHeroId, ai: aiHeroId })
   beginTurn(state, rng)
