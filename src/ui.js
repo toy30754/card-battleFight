@@ -16,6 +16,7 @@ import { chooseAiAction } from './ai.js'
 import { ART, HERO_RIM } from './art.js'
 import { clockIcon, skillGlyph, speakerIcon } from './icons.js'
 import { createAudio } from './audio.js'
+import { musicForView, resolutionCues, turnStartCues, uiCue } from './audio-cues.js'
 import { readScrollAnchors, writeScrollAnchors } from './scroll-anchor.js'
 import { rulesModalHtml } from './rules-view.js'
 import { skillPopupHtml } from './skill-popup.js'
@@ -84,8 +85,20 @@ export function mount(root) {
   let logOpen = false
   let pickerOpen = false
   let skillInfo = null
+  let climax = false
   let token = 0
   let timer = 0
+
+  function playCue(action, detail, opts) {
+    const id = uiCue(action, detail)
+    if (id) audio.play(id, opts)
+  }
+
+  function followMusic(view) {
+    const next = musicForView({ climax, ...view })
+    climax = next.climax
+    audio.syncMusic(next.track)
+  }
 
   root.addEventListener('click', (event) => {
     const node = event.target.closest('[data-action]')
@@ -97,6 +110,7 @@ export function mount(root) {
     if (event.key === 'Escape' && skillInfo) {
       event.preventDefault()
       skillInfo = null
+      playCue('close-skill-info')
       render()
       return
     }
@@ -168,18 +182,21 @@ export function mount(root) {
     if (action === 'rules') {
       rulesOpen = true
       skillInfo = null
+      playCue('rules')
       render()
       return
     }
     if (action === 'hero-info' && screen === 'battle' && match) {
       const side = data.side === 'player' ? 'player' : 'ai'
       skillInfo = skillInfo?.side === side ? null : { side }
+      playCue(skillInfo ? 'hero-info' : 'close-skill-info')
       render()
       root.querySelector('[data-testid="skill-popup-close"]')?.focus()
       return
     }
     if (action === 'close-skill-info') {
       skillInfo = null
+      playCue('close-skill-info')
       render()
       return
     }
@@ -187,34 +204,42 @@ export function mount(root) {
     if (action === 'close-rules') {
       rulesOpen = false
       rulesJump = ''
+      playCue('close-rules')
       render()
       return
     }
     if (action === 'rules-jump') {
       const id = data.target || ''
       if (/^[a-z0-9_-]+$/i.test(id)) rulesJump = id
+      playCue('rules-jump')
       render()
       return
     }
     if (action === 'pick') {
       picked = data.hero
-      audio.play('select')
+      followMusic({ screen: 'select' })
+      playCue('pick')
       render()
       return
     }
     if (action === 'start') {
-      if (!picked) return
+      if (!picked) {
+        playCue('error')
+        return
+      }
       startMatch(picked, HERO_LIST[Math.floor(Math.random() * HERO_LIST.length)].id)
       return
     }
     if (action === 'reselect') {
       stopPresentation()
+      climax = false
       screen = 'select'
       match = null
       intent = { cardId: null, skill: false, targetId: null }
       notice = ''
       pickerOpen = false
       skillInfo = null
+      followMusic({ screen: 'select', climax: false })
       render()
       return
     }
@@ -224,15 +249,19 @@ export function mount(root) {
     }
     if (action === 'log') {
       logOpen = !logOpen
+      playCue('log')
       render()
       return
     }
     if (action === 'card' && canChoose()) {
-      intent = { ...intent, cardId: intent.cardId === data.card ? null : data.card }
+      const deselect = intent.cardId === data.card
+      const beforeSkill = intent.skill
+      intent = { ...intent, cardId: deselect ? null : data.card }
       const next = reconcileIntent(match, 'player', intent)
       intent = { cardId: next.cardId, skill: next.skill, targetId: next.targetId }
       notice = next.notice || ''
-      audio.play('select')
+      playCue('card', { deselect })
+      if (beforeSkill && !next.skill && next.notice) playCue('error', {}, { delay: 0.1 })
       render()
       return
     }
@@ -242,21 +271,24 @@ export function mount(root) {
     }
     if (action === 'open-seal' && canChoose()) {
       pickerOpen = true
+      playCue('open-seal')
       render()
       return
     }
     if (action === 'close-seal') {
       pickerOpen = false
+      playCue('close-seal')
       render()
       return
     }
     if (action === 'seal' && canChoose()) {
+      const arming = !intent.skill
       intent = { ...intent, skill: true, targetId: data.card }
       const next = reconcileIntent(match, 'player', intent)
       intent = { cardId: intent.cardId, skill: next.skill, targetId: next.targetId }
       notice = next.notice || (intent.skill ? `已指定封印「${CARDS[data.card].name}」` : '')
       pickerOpen = false
-      audio.play('select')
+      playCue(next.skill ? 'seal' : 'error', next.skill ? { arm: arming } : {})
       render()
       return
     }
@@ -265,6 +297,8 @@ export function mount(root) {
       return
     }
     if (action === 'skip') {
+      audio.fadeSfx(0.09)
+      playCue('skip')
       skipPresentation()
       return
     }
@@ -282,24 +316,29 @@ export function mount(root) {
     const availability = skillAvailability(match, 'player')
     if (availability.state !== 'ready') {
       notice = availability.message
+      playCue('skill', { rejected: true })
       render()
       return
     }
     if (hero.id === 'H03' && !intent.skill) {
       pickerOpen = true
+      playCue('open-seal')
       render()
       return
     }
+    const turningOn = !intent.skill
     intent = { ...intent, skill: !intent.skill, targetId: intent.skill ? null : intent.targetId }
     const next = reconcileIntent(match, 'player', intent)
     intent = { cardId: intent.cardId, skill: next.skill, targetId: next.targetId }
     notice = next.notice || ''
-    audio.play('select')
+    if (turningOn && !next.skill) playCue('skill', { rejected: true })
+    else playCue('skill', {}, { rate: next.skill ? 1 : 0.86 })
     render()
   }
 
   function startMatch(playerHeroId, aiHeroId) {
     stopPresentation()
+    climax = false
     match = createMatch({ playerHeroId, aiHeroId, rng: Math.random })
     screen = 'battle'
     intent = { cardId: null, skill: false, targetId: null }
@@ -308,6 +347,15 @@ export function mount(root) {
     rulesOpen = false
     skillInfo = null
     presentation = null
+    followMusic({
+      screen: 'battle',
+      turn: match.turn,
+      playerHp: match.player.hp,
+      aiHp: match.ai.hp,
+      climax: false,
+    })
+    playCue('start')
+    audio.playSequence(turnStartCues(match), { delay: 0.26 })
     render()
   }
 
@@ -317,12 +365,14 @@ export function mount(root) {
     const action = { cardId: intent.cardId || null, skill: Boolean(intent.skill), targetId: intent.targetId }
     if (!action.cardId && !action.skill) {
       notice = '請選擇一張卡牌'
+      playCue('confirm', { rejected: true })
       render()
       return
     }
     const check = validateAction(match, 'player', action)
     if (!check.ok) {
       notice = check.message
+      playCue('confirm', { rejected: true })
       render()
       return
     }
@@ -335,7 +385,7 @@ export function mount(root) {
     }
     const aiAction = chooseAiAction(match, Math.random)
     const result = applyActions(match, action, aiAction, Math.random)
-    audio.play('confirm')
+    playCue('confirm')
     notice = ''
     pickerOpen = false
     startPresentation(before, result)
@@ -380,7 +430,7 @@ export function mount(root) {
       if (presentation.revealPending) {
         presentation.mode = 'reveal'
         presentation.floaters = []
-        audio.play('reveal')
+        playCue('reveal')
         render()
         schedule(myToken, REVEAL_MS)
         return
@@ -396,7 +446,16 @@ export function mount(root) {
     presentation.floaters = ['playerHp', 'aiHp', 'playerEnergy', 'aiEnergy']
       .map((key) => ({ key, d: presentation.shown[key] - prev[key] }))
       .filter((item) => item.d !== 0)
-    if (withSound && step.sound) audio.play(step.sound)
+    if (!withSound) return
+    if (step.sounds?.length) audio.playSequence(step.sounds, { delay: step.soundLead || 0 })
+    followMusic({
+      screen: 'battle',
+      turn: presentation.resolvedTurn,
+      playerHp: presentation.shown.playerHp,
+      aiHp: presentation.shown.aiHp,
+      presenting: true,
+      outcome: match?.outcome || null,
+    })
   }
 
   function skipPresentation() {
@@ -406,10 +465,18 @@ export function mount(root) {
       const last = presentation.steps.length - 1
       for (let i = 0; i <= last; i += 1) applyStep(i, false)
       presentation.index = last
+      followMusic({
+        screen: 'battle',
+        turn: presentation.resolvedTurn,
+        playerHp: presentation.shown.playerHp,
+        aiHp: presentation.shown.aiHp,
+        presenting: true,
+        outcome: match?.outcome || null,
+      })
       if (presentation.revealPending) {
         presentation.mode = 'reveal'
         presentation.floaters = []
-        audio.play('reveal')
+        playCue('reveal')
         render()
         schedule(token, REVEAL_MS)
         return
@@ -426,7 +493,17 @@ export function mount(root) {
     presentation = null
     intent = { cardId: null, skill: false, targetId: null }
     notice = ended ? '' : (match?.turnNotice || '')
-    if (ended) audio.play(match.outcome)
+    if (match) {
+      if (!ended) audio.playSequence(turnStartCues(match))
+      followMusic({
+        screen: 'battle',
+        turn: match.turn,
+        playerHp: match.player.hp,
+        aiHp: match.ai.hp,
+        presenting: false,
+        outcome: ended ? match.outcome : null,
+      })
+    }
     render()
   }
 
@@ -814,6 +891,7 @@ export function mount(root) {
   }
 
   function buildSteps(exchange) {
+    const cues = resolutionCues(exchange)
     const byType = Object.fromEntries(exchange.events.map((item) => [item.type, item]))
     const playerCard = exchange.playerAction.cardId ? CARDS[exchange.playerAction.cardId] : null
     const aiCard = exchange.aiAction.cardId ? CARDS[exchange.aiAction.cardId] : null
@@ -826,6 +904,8 @@ export function mount(root) {
         actionLine('你', exchange.playerAction, playerHero),
         actionLine('對手', exchange.aiAction, aiHero),
       ],
+      sounds: cues.show,
+      soundLead: 0.18,
       apply() {},
     }]
 
@@ -834,6 +914,7 @@ export function mount(root) {
       kicker: '順序 ①',
       title: '消耗與回能',
       lines: payBits,
+      sounds: cues.pay,
       apply(shown) {
         shown.playerEnergy = byType.pay.player.energy
         shown.aiEnergy = byType.pay.ai.energy
@@ -853,12 +934,12 @@ export function mount(root) {
       modLines.push(`荊棘力場：你的防禦 ${byType.mods.player.defense}`)
     }
     if (aiHero.id === 'H05' && byType.mods.ai.defense > aiDefBase) modLines.push(`荊棘力場：對手的防禦 ${byType.mods.ai.defense}`)
-    if (modLines.length) {
+    if (modLines.length || cues.mods.length) {
       steps.push({
         kicker: '順序 ②',
         title: '戰前回復與修正',
         lines: modLines,
-        sound: (byType.mods.player.heal || byType.mods.ai.heal) ? 'heal' : '',
+        sounds: cues.mods,
         fx: (byType.mods.player.heal || byType.mods.ai.heal) ? 'vfx-heal' : '',
         apply(shown) {
           shown.playerHp = byType.mods.player.hp
@@ -875,7 +956,7 @@ export function mount(root) {
         `你受到 ${damage.toPlayer} 點傷害（有效防禦 ${damage.playerEffectiveDef}）`,
         `對手受到 ${damage.toAi} 點傷害（有效防禦 ${damage.aiEffectiveDef}）`,
       ],
-      sound: (damage.toPlayer || damage.toAi) ? 'hit' : '',
+      sounds: cues.damage,
       fx: 'vfx-slash',
       apply(shown) {
         shown.playerHp = damage.playerHp
@@ -891,7 +972,7 @@ export function mount(root) {
         kicker: '順序 ④',
         title: '傷害後觸發',
         lines,
-        sound: 'reflect',
+        sounds: cues.reflect,
         fx: 'vfx-thorn',
         apply(shown) {
           shown.playerHp = byType.reflect.playerHp
@@ -910,7 +991,7 @@ export function mount(root) {
         kicker: '順序 ⑤',
         title: '狀態預約',
         lines,
-        sound: 'seal',
+        sounds: cues.status,
         apply() {},
       })
     }

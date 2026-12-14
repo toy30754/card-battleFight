@@ -23,7 +23,7 @@ body {
     var(--bg);
 }
 button { font-family: inherit; color: inherit; cursor: pointer; }
-button:disabled { cursor: not-allowed; }
+button:disabled, button.is-locked { cursor: not-allowed; }
 button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .num, .coin, .segs, .turn-label { font-variant-numeric: tabular-nums; }
 
@@ -194,14 +194,14 @@ button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 }
 .skill-toggle small, .skill-toggle span { display: block; line-height: 1.2; }
 .skill-toggle.armed { border-color: var(--gold); color: var(--gold); }
-.skill-toggle:disabled, .skill-toggle.passive { color: var(--muted); }
+.skill-toggle:disabled, .skill-toggle.is-locked, .skill-toggle.passive { color: var(--muted); }
 .gold {
   background: var(--gold);
   color: #1a1206;
   border-color: transparent;
 }
-.gold:disabled { background: #334155; color: #94A3B8; }
-.gold:active:not(:disabled) { background: var(--gold-press); }
+.gold:disabled, .gold.is-locked { background: #334155; color: #94A3B8; }
+.gold:active:not(:disabled):not(.is-locked) { background: var(--gold-press); }
 .solid { background: #121a28; color: var(--text); }
 .notice { min-height: 1.2em; margin: 2px 0 0; color: #fdba74; font-size: 11px; }
 
@@ -361,7 +361,7 @@ button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
   box-shadow: 0 0 0 2px var(--gold), 0 10px 24px rgba(245, 176, 65, 0.35);
 }
 .play-card.discounted { box-shadow: inset 0 0 0 1px rgba(34, 197, 94, 0.7); }
-.play-card:disabled { filter: grayscale(1) brightness(0.7); }
+.play-card:disabled, .play-card.is-locked { filter: grayscale(1) brightness(0.7); }
 .ribbon {
   position: absolute;
   top: 4px;
