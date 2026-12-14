@@ -12,6 +12,9 @@
  * 冷卻：CD N 表示施放後需完整間隔 N 個回合。
  * 例：CD 2 於第 2 回合施放，第 3、4 回合冷卻，第 5 回合可再用。
  * 實作上記 skillReadyTurn = 施放回合 + N + 1。
+ *
+ * 只使用技能：能量主動技且不綁特定牌（聖騎士、影賊）可以不打出卡牌。
+ * 該方攻 0、防 0，不獲得發呆的能量。狂戰士仍須搭配攻擊牌；被動角色沒有此動作。
  */
 
 import {
@@ -110,6 +113,16 @@ function pass() {
   return { ok: true, code: 'OK', message: '' }
 }
 
+/** 能量主動技、且技能本身不要求搭配某一類牌，才可以不打出卡牌。 */
+export function allowsSkillOnly(hero) {
+  return Boolean(
+    hero
+    && hero.triggerType === 'ACTIVE_ENERGY'
+    && hero.energyCost > 0
+    && !hero.requiresAttackCard,
+  )
+}
+
 export function skillAvailability(state, side) {
   const self = state[side]
   const hero = HEROES[self.heroId]
@@ -129,14 +142,39 @@ export function skillAvailability(state, side) {
   }
   if (hero.id === 'H02' && self.hp >= self.maxHp) return { state: 'locked', message: '血量已滿' }
   if (hero.hpCost > 0 && self.hp <= hero.hpCost) return { state: 'locked', message: '血量不足' }
+  if (allowsSkillOnly(hero)) {
+    const paired = self.hand.some((id) => self.energy >= adjustedCost(self.heroId, id, state.turn) + hero.energyCost)
+    if (!paired && self.energy < hero.energyCost) return { state: 'locked', message: '能量不足' }
+    return { state: 'ready', message: hero.skillName }
+  }
   if (self.hand.length === 0) return { state: 'locked', message: '沒有手牌' }
   const minCard = Math.min(...self.hand.map((id) => adjustedCost(self.heroId, id, state.turn)))
   if (self.energy < minCard + hero.energyCost) return { state: 'locked', message: '能量不足' }
   return { state: 'ready', message: hero.skillName }
 }
 
+function validateSkillOnly(state, side, action) {
+  const self = state[side]
+  const hero = HEROES[self.heroId]
+  if (state.turn < 2) return fail('TURN1_LOCK', '第 2 回合解鎖')
+  if (hero.triggerType === 'PASSIVE_TURN') return fail('PASSIVE', '此角色沒有可發動的主動技能')
+  if (!allowsSkillOnly(hero)) {
+    return fail('NEED_CARD', hero.requiresAttackCard ? '燃血破擊必須搭配攻擊牌' : '此技能不能單獨使用')
+  }
+  if (cooldownRemaining(self, state.turn) > 0) return fail('COOLDOWN', '技能冷卻中')
+  if (hero.hpCost > 0 && self.hp <= hero.hpCost) return fail('LOW_HP', '血量不足以施放技能')
+  if (hero.id === 'H02' && self.hp >= self.maxHp) return fail('FULL_HP', '血量已滿')
+  if (self.energy < hero.energyCost) return fail('LOW_ENERGY', '能量不足')
+  if (hero.id === 'H03') {
+    if (!action.targetId) return fail('NEED_TARGET', '請選擇封印目標')
+    if (!SEALABLE_IDS.includes(action.targetId)) return fail('BAD_TARGET', '不可指定發呆')
+  }
+  return pass()
+}
+
 export function validateAction(state, side, action) {
-  if (!action || !action.cardId) return fail('NO_CARD', '請選擇一張卡牌')
+  if (!action || (!action.cardId && !action.skill)) return fail('NO_CARD', '請選擇一張卡牌')
+  if (!action.cardId) return validateSkillOnly(state, side, action)
   const self = state[side]
   const hero = HEROES[self.heroId]
   const card = CARDS[action.cardId]
@@ -204,6 +242,10 @@ export function reconcileIntent(state, side, intent) {
       notice = '能量不足，已取消技能勾選'
     }
   }
+  if (skill && !card && allowsSkillOnly(hero) && self.energy < hero.energyCost) {
+    skill = false
+    notice = '能量不足，已取消技能勾選'
+  }
   if (skill && hero.id === 'H03' && targetId && !SEALABLE_IDS.includes(targetId)) {
     skill = false
     targetId = null
@@ -229,6 +271,17 @@ export function listLegalActions(state, side) {
     } else {
       const skilled = { cardId, skill: true, targetId: null }
       if (validateAction(state, side, skilled).ok) actions.push(skilled)
+    }
+  }
+  if (allowsSkillOnly(hero)) {
+    if (hero.id === 'H03') {
+      for (const targetId of SEALABLE_IDS) {
+        const aimed = { cardId: null, skill: true, targetId }
+        if (validateAction(state, side, aimed).ok) actions.push(aimed)
+      }
+    } else {
+      const only = { cardId: null, skill: true, targetId: null }
+      if (validateAction(state, side, only).ok) actions.push(only)
     }
   }
   return actions
@@ -300,10 +353,10 @@ export function createMatch({ playerHeroId, aiHeroId, rng }) {
 }
 
 function combatStats(hero, action, card, turn) {
-  let attack = card.attack
-  let defense = card.defense
+  let attack = card ? card.attack : 0
+  let defense = card ? card.defense : 0
   let pierce = 0
-  if (action.skill && hero.id === 'H01') {
+  if (action.skill && card && hero.id === 'H01') {
     attack += 1
     pierce += 1
   }
@@ -343,24 +396,26 @@ export function resolveExchange(state, playerAction, aiAction) {
   }
   const pHero = HEROES[player.heroId]
   const aHero = HEROES[ai.heroId]
-  const pCard = CARDS[playerAction.cardId]
-  const aCard = CARDS[aiAction.cardId]
+  const pCard = playerAction.cardId ? CARDS[playerAction.cardId] : null
+  const aCard = aiAction.cardId ? CARDS[aiAction.cardId] : null
   const events = []
 
   events.push({
     step: 0,
     type: 'show',
-    playerCard: pCard.id,
-    aiCard: aCard.id,
+    playerCard: pCard ? pCard.id : null,
+    aiCard: aCard ? aCard.id : null,
     playerSkill: Boolean(playerAction.skill),
     aiSkill: Boolean(aiAction.skill),
+    playerSkillOnly: Boolean(playerAction.skill) && !pCard,
+    aiSkillOnly: Boolean(aiAction.skill) && !aCard,
     playerTarget: playerAction.targetId || null,
     aiTarget: aiAction.targetId || null,
   })
 
   const paySide = (fighter, hero, action, card) => {
-    const baseCost = card.cost
-    const cardCost = adjustedCost(hero.id, card.id, turn)
+    const baseCost = card ? card.cost : 0
+    const cardCost = card ? adjustedCost(hero.id, card.id, turn) : 0
     fighter.energy -= cardCost
     let skillEnergy = 0
     let skillHp = 0
@@ -371,7 +426,7 @@ export function resolveExchange(state, playerAction, aiAction) {
       fighter.hp -= skillHp
     }
     let gained = 0
-    if (card.energyGain) {
+    if (card && card.energyGain) {
       const before = fighter.energy
       fighter.energy = Math.min(MAX_ENERGY, fighter.energy + card.energyGain)
       gained = fighter.energy - before
@@ -379,10 +434,11 @@ export function resolveExchange(state, playerAction, aiAction) {
     return {
       baseCost,
       cardCost,
-      discounted: cardCost !== baseCost,
+      discounted: Boolean(card) && cardCost !== baseCost,
       skillEnergy,
       skillHp,
       gained,
+      skillOnly: !card,
       energy: fighter.energy,
       hp: fighter.hp,
     }
@@ -436,10 +492,11 @@ export function resolveExchange(state, playerAction, aiAction) {
 
   let reflectToPlayer = 0
   let reflectToAi = 0
-  if (pHero.id === 'H05' && isPassiveTurn(turn) && aCard.attack > 0 && hitPlayer.damage === 0) {
+  const cardAttack = (card) => (card ? card.attack : 0)
+  if (pHero.id === 'H05' && isPassiveTurn(turn) && cardAttack(aCard) > 0 && hitPlayer.damage === 0) {
     reflectToAi = 1
   }
-  if (aHero.id === 'H05' && isPassiveTurn(turn) && pCard.attack > 0 && hitAi.damage === 0) {
+  if (aHero.id === 'H05' && isPassiveTurn(turn) && cardAttack(pCard) > 0 && hitAi.damage === 0) {
     reflectToPlayer = 1
   }
   player.hp -= reflectToPlayer
@@ -506,8 +563,18 @@ export function resolveExchange(state, playerAction, aiAction) {
     ai,
     events,
     outcome,
-    playerAction: { cardId: playerAction.cardId, skill: Boolean(playerAction.skill), targetId: playerAction.targetId || null },
-    aiAction: { cardId: aiAction.cardId, skill: Boolean(aiAction.skill), targetId: aiAction.targetId || null },
+    playerAction: {
+      cardId: playerAction.cardId || null,
+      skill: Boolean(playerAction.skill),
+      targetId: playerAction.targetId || null,
+      skillOnly: Boolean(playerAction.skill) && !playerAction.cardId,
+    },
+    aiAction: {
+      cardId: aiAction.cardId || null,
+      skill: Boolean(aiAction.skill),
+      targetId: aiAction.targetId || null,
+      skillOnly: Boolean(aiAction.skill) && !aiAction.cardId,
+    },
   }
 }
 
@@ -519,14 +586,17 @@ function copyResolved(target, resolved) {
   target.guaranteedCardNextTurn = resolved.guaranteedCardNextTurn
 }
 
+function playClause(who, hero, action) {
+  const card = action.cardId ? CARDS[action.cardId] : null
+  if (!card && action.skill) return `${who}只使用【${hero.skillName}】（攻 0、防 0，不加能量）`
+  const skill = action.skill ? `，並施放【${hero.skillName}】` : ''
+  return `${who}打出「${card.name}」${skill}`
+}
+
 export function formatExchangeLog(turn, playerHeroId, aiHeroId, exchange) {
-  const pCard = CARDS[exchange.playerAction.cardId]
-  const aCard = CARDS[exchange.aiAction.cardId]
   const pHero = HEROES[playerHeroId]
   const aHero = HEROES[aiHeroId]
-  const pSkill = exchange.playerAction.skill ? `，並施放【${pHero.skillName}】` : ''
-  const aSkill = exchange.aiAction.skill ? `，並施放【${aHero.skillName}】` : ''
-  const lines = [`第 ${turn} 回合：你打出「${pCard.name}」${pSkill}；對手打出「${aCard.name}」${aSkill}。`]
+  const lines = [`第 ${turn} 回合：${playClause('你', pHero, exchange.playerAction)}；${playClause('對手', aHero, exchange.aiAction)}。`]
 
   const pay = exchange.events.find((event) => event.type === 'pay')
   const costBits = []
@@ -534,9 +604,11 @@ export function formatExchangeLog(turn, playerHeroId, aiHeroId, exchange) {
     const parts = []
     if (info.discounted) parts.push(`卡費 ${info.baseCost}→${info.cardCost}`)
     else if (info.cardCost) parts.push(`卡費 ${info.cardCost}`)
+    if (info.skillOnly) parts.push('只使用技能')
     if (info.skillEnergy) parts.push(`技能 ${info.skillEnergy}`)
     if (info.skillHp) parts.push(`技能扣血 ${info.skillHp}`)
     if (info.gained) parts.push(`發呆 +${info.gained} 能量`)
+    if (info.skillOnly && !info.gained) parts.push('不加能量')
     if (!parts.length) parts.push('無消耗')
     costBits.push(`${label}${parts.join('、')}`)
   }
@@ -587,10 +659,10 @@ export function applyActions(state, playerAction, aiAction, rng) {
   if (!state.publicHistory) state.publicHistory = []
   state.publicHistory.push({
     turn,
-    playerCard: playerAction.cardId,
+    playerCard: playerAction.cardId || null,
     playerSkill: Boolean(playerAction.skill),
     playerTarget: playerAction.targetId || null,
-    aiCard: aiAction.cardId,
+    aiCard: aiAction.cardId || null,
     aiSkill: Boolean(aiAction.skill),
     aiTarget: aiAction.targetId || null,
   })

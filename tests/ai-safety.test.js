@@ -27,6 +27,35 @@ function duel(extra = {}) {
   })
 }
 
+test('只使用技能的預演與規則引擎一致，且不讀對手手牌', () => {
+  const state = duel({
+    turn: 2,
+    player: { heroId: 'H02', hp: 6, energy: 3, hand: ['C01', 'C02', 'C03', 'C04'] },
+    ai: { heroId: 'H03', hp: 8, energy: 2, hand: ['C01', 'C02', 'C03', 'C04'] },
+  })
+  const playerAction = { cardId: null, skill: true, targetId: null }
+  const aiAction = { cardId: null, skill: true, targetId: 'C02' }
+  const exchange = resolveExchange(state, playerAction, aiAction)
+  const preview = exchangePreview('H02', 'H03', 6, 3, 8, 2, playerAction, aiAction, 2)
+  assert.equal(preview.myHp, exchange.player.hp)
+  assert.equal(preview.oppHp, exchange.ai.hp)
+  assert.equal(preview.myEn, exchange.player.energy)
+  assert.equal(preview.oppEn, exchange.ai.energy)
+  assert.equal(preview.mySeal, 'C02')
+  assert.equal(preview.myEn, 0)
+  assert.equal(preview.oppEn, 0)
+  let handReads = 0
+  state.player = new Proxy(state.player, {
+    get(target, prop, receiver) {
+      if (prop === 'hand') handReads += 1
+      return Reflect.get(target, prop, receiver)
+    },
+  })
+  const picked = chooseAiAction(state, () => 0.2)
+  assert.equal(validateAction(state, 'ai', picked).ok, true)
+  assert.equal(handReads, 0)
+})
+
 test('精確模擬與規則引擎的血量、能量一致', () => {
   const heroes = ['H01', 'H02', 'H03', 'H04', 'H05']
   for (const playerHero of heroes) {

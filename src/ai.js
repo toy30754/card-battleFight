@@ -9,7 +9,7 @@
  */
 
 import { CARDS, HEROES } from './data.js'
-import { adjustedCost, listLegalActions } from './engine.js'
+import { allowsSkillOnly, listLegalActions } from './engine.js'
 
 const BASE = { C01: 52, C02: 48, C03: 40, C04: 50, C05: 36 }
 const PERSONALITY = {
@@ -65,7 +65,12 @@ export const WEIGHTS = {
   epsilon: 0.04,
 }
 
-const MAX_ACT = 28
+const MAX_ACT = 36
+const EMPTY_CARD = { id: '', cost: 0, energyGain: 0, attack: 0, defense: 0, isAttackCard: false }
+
+function playedCard(action) {
+  return action?.cardId ? CARDS[action.cardId] : EMPTY_CARD
+}
 const PAY = new Float64Array(MAX_ACT * MAX_ACT)
 const ROW_R = new Float64Array(MAX_ACT)
 const COL_R = new Float64Array(MAX_ACT)
@@ -100,6 +105,7 @@ function passiveNow(turn) {
 }
 
 function cardCostOf(heroId, card, turn) {
+  if (!card?.id) return 0
   if (heroId === 'H04' && passiveNow(turn)) return card.cost > 0 ? card.cost - 1 : 0
   return card.cost
 }
@@ -109,8 +115,8 @@ function cardCostOf(heroId, card, turn) {
  * me / opp 都是純數值視角，呼叫端決定哪一邊是「自己」。
  */
 export function exchangePreview(myHeroId, oppHeroId, myHp, myEn, oppHp, oppEn, myAction, oppAction, turn) {
-  const myCard = CARDS[myAction.cardId]
-  const oppCard = CARDS[oppAction.cardId]
+  const myCard = playedCard(myAction)
+  const oppCard = playedCard(oppAction)
   const myHero = myHeroId ? HEROES[myHeroId] : null
   const oppHero = oppHeroId ? HEROES[oppHeroId] : null
   const passive = passiveNow(turn)
@@ -169,7 +175,7 @@ export function exchangePreview(myHeroId, oppHeroId, myHp, myEn, oppHp, oppEn, m
 
 function valueOf(preview, myHeroId, oppHeroId, myAction, turn, startHp, skillReadyTurn, oppEnergy, oppSkillReady) {
   const W = WEIGHTS
-  const myCard = CARDS[myAction.cardId]
+  const myCard = playedCard(myAction)
   if (preview.myHp <= 0 && preview.oppHp <= 0) return W.draw
   if (preview.oppHp <= 0 && preview.myHp > 0) return W.win + preview.myHp * 3
   if (preview.myHp <= 0) return W.loss
@@ -189,6 +195,11 @@ function valueOf(preview, myHeroId, oppHeroId, myAction, turn, startHp, skillRea
   if (preview.myHp <= incoming) score -= W.threat
   if (preview.oppSeal === 'C03' && preview.oppHp > 4 && myNextE >= heavyCost) score += W.sealGuard
   if (preview.oppSeal === 'C02' && oppEnergy >= 4 && startHp <= 5) score += W.sealHeavy
+  if (!myAction.cardId && myAction.skill && preview.oppSeal && myNextE < heavyCost) {
+    if (preview.oppSeal === 'C02' && oppEnergy >= 3) score += 36
+    else if (preview.oppSeal === 'C03') score += 28
+    else score += 12
+  }
   if (preview.mySeal === 'C02') score -= W.sealedSelf
   if (skillStillUp && myHeroId && HEROES[myHeroId].triggerType !== 'PASSIVE_TURN') score += W.skillSoon
   if (nextPassive && myHeroId === 'H04' && myNextE >= 2) score += W.chronoSetup
@@ -213,6 +224,16 @@ function valueOf(preview, myHeroId, oppHeroId, myAction, turn, startHp, skillRea
     if (myCard.id === 'C04') score += W.chronoCounter
   }
   return score
+}
+
+function canSkillOnly(model, turn) {
+  if (!model || model.hidden || !model.heroId || turn < 2) return false
+  const hero = HEROES[model.heroId]
+  if (!allowsSkillOnly(hero)) return false
+  if (model.skillReadyTurn > turn) return false
+  if (hero.id === 'H02' && model.hp >= 10) return false
+  if (hero.hpCost > 0 && model.hp <= hero.hpCost) return false
+  return model.energy >= hero.energyCost
 }
 
 function canDeclare(heroId, hp, energy, card, turn, skillReadyTurn) {
@@ -308,6 +329,30 @@ function opponentActions(model, turn, tilt) {
       if (model.heroId === 'H02') skillW = model.hp <= 6 ? 0.75 : 0.15
       actions.push({ cardId, skill: true, targetId: null })
       weights.push(plain * skillW)
+    }
+  }
+  if (canSkillOnly(model, turn)) {
+    const hero = HEROES[model.heroId]
+    const tight = model.energy < hero.energyCost + 1
+    if (hero.id === 'H03') {
+      const base = tight ? 0.34 : 0.1
+      const targets = ['C01', 'C02', 'C03', 'C04']
+      for (let t = 0; t < targets.length; t += 1) {
+        let weight = base
+        if (targets[t] === 'C02' && model.hp <= 5) weight += 0.2
+        if (targets[t] === 'C03') weight += 0.08
+        actions.push({ cardId: null, skill: true, targetId: targets[t] })
+        weights.push(weight)
+      }
+    } else {
+      let weight = tight ? 0.45 : 0.12
+      if (hero.id === 'H02') {
+        if (model.hp <= 3) weight = tight ? 1.15 : 0.5
+        else if (model.hp <= 6) weight = tight ? 0.8 : 0.22
+        else weight = tight ? 0.16 : 0.05
+      }
+      actions.push({ cardId: null, skill: true, targetId: null })
+      weights.push(weight)
     }
   }
   if (!actions.length) {
@@ -428,9 +473,10 @@ function analyze(state, side) {
         oppEnergyForBurst,
         oppSkillReady,
       )
+      const acted = mine[i].cardId ? CARDS[mine[i].cardId] : null
       if (oppEnergyForBurst >= 3 && self.hp <= 5 && mine[i].cardId === 'C03') score += WEIGHTS.antiBurst
       if (oppEnergyForBurst < 3 && mine[i].cardId === 'C03') score -= WEIGHTS.guardWaste
-      if (self.hp >= 8 && oppEnergyForBurst < 3 && CARDS[mine[i].cardId].attack > 0 && !(self.heroId === 'H05' && (state.turn % 3 === 0))) {
+      if (acted && self.hp >= 8 && oppEnergyForBurst < 3 && acted.attack > 0 && !(self.heroId === 'H05' && (state.turn % 3 === 0))) {
         score += WEIGHTS.healthyChip
       }
       PAY[i * colN + j] = score
@@ -496,9 +542,20 @@ function predictsDefense(opp, turn) {
 function reasonsFor(state, action) {
   const self = state.ai
   const hero = HEROES[self.heroId]
-  const card = CARDS[action.cardId]
+  const card = action.cardId ? CARDS[action.cardId] : null
   const turn = state.turn
   const opp = turn < 2 ? null : state.player
+  if (!card) {
+    const reasons = []
+    if (action.skill) reasons.push('skill-only')
+    if (hero.id === 'H02' && action.skill && self.hp <= 6) reasons.push('paladin-heal')
+    if (hero.id === 'H02' && action.skill && opp && opp.energy < 3) reasons.push('paladin-safe-window')
+    if (hero.id === 'H03' && action.skill) {
+      if (opp && opp.energy >= 4 && self.hp <= 5 && action.targetId === 'C02') reasons.push('seal-heavy')
+      else if (action.targetId === 'C03') reasons.push('seal-guard')
+    }
+    return reasons
+  }
   const reasons = []
   const attack = card.attack + (action.skill && hero.id === 'H01' ? 1 : 0)
   if (opp && opp.hp <= 1 && attack >= opp.hp) reasons.push('lethal')
@@ -545,7 +602,8 @@ function reasonsFor(state, action) {
 
 function sampleMix(actions, probabilities, rng) {
   const order = actions.map((_, index) => index)
-  order.sort((a, b) => probabilities[b] - probabilities[a] || actions[a].cardId.localeCompare(actions[b].cardId))
+  const actionKey = (action) => `${action.cardId || 'skill'}:${action.targetId || ''}`
+  order.sort((a, b) => probabilities[b] - probabilities[a] || actionKey(actions[a]).localeCompare(actionKey(actions[b])))
   let cursor = rng()
   for (let k = 0; k < order.length; k += 1) {
     cursor -= probabilities[order[k]]

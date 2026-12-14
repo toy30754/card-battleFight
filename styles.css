@@ -93,6 +93,34 @@ button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
   border: 2px solid var(--rim, var(--line));
   background: #101826;
 }
+.portrait-btn {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
+  display: block;
+}
+.portrait-btn .avatar { display: block; }
+.info-badge {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+  border: 1px solid var(--gold);
+  color: var(--gold);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  pointer-events: none;
+}
 .hero-card h2, .who h2, .you h2 { margin: 0; font-size: 16px; }
 .role, .cost-label, .skill-desc, .quote { color: var(--muted); font-size: 12px; line-height: 1.45; margin: 2px 0 0; }
 .skill-name { display: flex; align-items: center; gap: 4px; font-weight: 800; font-size: 13px; margin-top: 4px; color: var(--gold); }
@@ -239,6 +267,31 @@ button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 }
 .preview { width: 84px; min-height: 86px; padding: 4px; }
 .preview.empty { color: var(--muted); font-size: 11px; }
+.face.skill-only, .preview.skill-only {
+  border-color: var(--gold);
+  color: var(--gold);
+  text-align: center;
+}
+.preview.skill-only { width: 84px; }
+.face.skill-only small, .preview.skill-only small { color: var(--text); font-size: 10px; line-height: 1.25; }
+.skill-pop { max-width: 340px; border-color: var(--line); }
+.skill-pop-head { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 10px; align-items: center; }
+.skill-pop-kicker { margin: 0; color: var(--gold); font-size: 12px; font-weight: 800; }
+.skill-pop h2 { margin: 0; text-align: left; font-size: 18px; }
+.skill-pop-meta { display: flex; flex-wrap: wrap; gap: 4px; margin: 10px 0; }
+.skill-pop-chip {
+  font-size: 11px;
+  font-weight: 800;
+  border-radius: 999px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+.skill-pop-chip.is-energy { color: var(--blue); border-color: rgba(56, 189, 248, 0.5); }
+.skill-pop-chip.is-hp { color: var(--red); border-color: rgba(239, 68, 68, 0.5); }
+.skill-pop-chip.is-ready { color: var(--green); border-color: rgba(34, 197, 94, 0.5); }
+.skill-pop-chip.is-gold { color: var(--gold); border-color: rgba(245, 176, 65, 0.55); }
+.skill-pop p { margin: 0; font-size: 13px; line-height: 1.55; }
 .skill-flag { display: flex; align-items: center; gap: 2px; color: var(--gold); font-size: 10px; }
 .pops { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; pointer-events: none; z-index: 3; }
 .pop { font-size: 28px; font-weight: 900; text-shadow: 0 2px 8px #000; animation: pop 0.7s ease; }
@@ -540,6 +593,16 @@ td.bad { color: #fca5a5; }
 .rg-swatch.q::before { content: "?"; }
 .rg-swatch.gold { box-shadow: 0 0 0 2px var(--gold); background: var(--panel); transform: translateY(-2px); }
 .rg-swatch.skill { background: #121a28; border: 1px solid var(--line); }
+.rg-swatch.only {
+  background: #121a28;
+  border: 1px solid var(--gold);
+  color: var(--gold);
+  font-size: 10px;
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+}
+.rg-swatch.only::before { content: "技"; }
 .rg-swatch.buff { background: var(--green); }
 .rg-heroes, .rg-catalog, .rg-pairs { display: flex; flex-direction: column; gap: 8px; }
 .rg-hero, .rg-card {

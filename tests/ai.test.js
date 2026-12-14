@@ -266,3 +266,50 @@ test('電腦每一手都通過規則驗證', () => {
     }
   }
 })
+
+test('只使用技能是合法選項，而且不會蓋過更好的出牌', () => {
+  const tight = duel({
+    player: { heroId: 'H04', hp: 10, energy: 1, hand: ['C01', 'C03', 'C04', 'C05'] },
+    ai: { heroId: 'H02', hp: 2, energy: 3, hand: ['C01', 'C02', 'C03', 'C04'] },
+  })
+  const tightActions = listLegalActions(tight, 'ai')
+  assert.equal(tightActions.some((action) => action.skill && action.cardId), false)
+  assert.equal(tightActions.filter((action) => action.skill && !action.cardId).length, 1)
+  const only = { cardId: null, skill: true, targetId: null }
+  const heavy = { cardId: 'C02', skill: false, targetId: null }
+  assert.equal(validateAction(tight, 'ai', chooseAiAction(tight, () => 0)).ok, true)
+  assert.ok(scoreAction(tight, only).score > scoreAction(tight, heavy).score)
+  assert.ok(scoreAction(tight, only).reasons.includes('skill-only'))
+  assert.ok(scoreAction(tight, only).reasons.includes('paladin-heal'))
+
+  const healthy = duel({
+    player: { heroId: 'H04', hp: 10, energy: 4 },
+    ai: { heroId: 'H02', hp: 9, energy: 3, hand: ['C01', 'C02', 'C03', 'C04'] },
+  })
+  assert.ok(best(healthy).action.cardId)
+
+  const withIdle = duel({
+    player: { heroId: 'H04', hp: 10, energy: 2 },
+    ai: { heroId: 'H02', hp: 5, energy: 3, hand: ['C05', 'C01', 'C03', 'C04'] },
+  })
+  const idleSkill = { cardId: 'C05', skill: true, targetId: null }
+  assert.ok(scoreAction(withIdle, idleSkill).score > scoreAction(withIdle, only).score)
+
+  const thief = duel({
+    player: { heroId: 'H01', hp: 8, energy: 6, skillReadyTurn: 2 },
+    ai: { heroId: 'H03', hp: 8, energy: 2, hand: ['C01', 'C02', 'C03', 'C04'] },
+  })
+  const seals = listLegalActions(thief, 'ai').filter((action) => action.skill && !action.cardId)
+  assert.deepEqual(seals.map((action) => action.targetId), ['C01', 'C02', 'C03', 'C04'])
+  assert.equal(validateAction(thief, 'ai', chooseAiAction(thief, () => 0.4)).ok, true)
+
+  const hidden = duel({
+    turn: 1,
+    ai: { heroId: 'H02', hp: 4, energy: 4, hand: ['C01', 'C02', 'C03', 'C05'] },
+  })
+  assert.equal(listLegalActions(hidden, 'ai').some((action) => !action.cardId), false)
+  const berserker = duel({ ai: { heroId: 'H01', hp: 8, energy: 6, hand: ['C01', 'C02', 'C04', 'C05'] } })
+  assert.equal(listLegalActions(berserker, 'ai').some((action) => !action.cardId), false)
+  const passive = duel({ turn: 3, ai: { heroId: 'H05', hp: 8, energy: 6, hand: ['C01', 'C03', 'C04', 'C05'] } })
+  assert.equal(listLegalActions(passive, 'ai').some((action) => !action.cardId), false)
+})

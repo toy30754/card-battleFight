@@ -201,13 +201,14 @@ export function rulesModalHtml() {
               ${legendItem('q', '盲局 ?：第 1 回合看不到對手角色。')}
               ${legendItem('gold', '手牌金框上浮，再按「確認出牌」。')}
               ${legendItem('skill', '英雄技能鈕：第 2 回合解鎖。')}
+              ${legendItem('only', '只使用技能：攻 0、防 0、不加能量。')}
               ${legendItem('buff', '綠色：回復、回能或減費。')}
             </ul>
             <h3 class="rg-sub">五名角色的技能</h3>
             <div class="rg-heroes">
               ${HERO_LIST.map(heroChip).join('')}
             </div>
-            <p class="rg-note">主動技能第 2 回合才解鎖。CD 2 若在第 2 回合施放，第 5 回合才能再用。</p>
+            <p class="rg-note">主動技能第 2 回合才解鎖。CD 2 若在第 2 回合施放，第 5 回合才能再用。聖騎士與影賊的能量技可以不打出卡牌、只使用技能：該方攻 0、防 0，不加能量。狂戰士仍須搭配攻擊牌。</p>
           </section>
 
           <section class="rg-sec" data-rules-section="cards" data-testid="rules-cards">
@@ -243,7 +244,7 @@ export function rulesModalHtml() {
                     ${miniCard(CARDS.C05)}
                   </div>
                   <b>每回合抽 4 張、同時暗出</b>
-                  <p>從手上 4 張挑 1 張。第 2 回合起可再搭英雄技能。雙方同時鎖定，對方出什麼要等翻牌才知道。</p>
+                  <p>從手上 4 張挑 1 張。第 2 回合起可再搭英雄技能；能量夠時也可以只使用技能（攻 0、防 0、不加能量）。雙方同時鎖定，對方出什麼要等翻牌才知道。</p>
                 </div>
               </li>
               <li class="rg-join" aria-hidden="true"></li>
