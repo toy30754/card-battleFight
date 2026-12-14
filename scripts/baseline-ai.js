@@ -83,7 +83,34 @@ function estimateNextEnergy(energy, cardCost, skillCost, idleGain) {
 /**
  * 第 2 回合起的戰術分數。reasons 讓測試可以直接對照企畫書的行為描述。
  */
+function scoreSkillOnly(state, action) {
+  const ai = state.ai
+  const hero = HEROES[ai.heroId]
+  const reasons = ['skill-only']
+  let score = 6
+  if (hero.id === 'H02' && ai.hp <= 6) {
+    score += 48
+    reasons.push('paladin-heal')
+    if (state.player.energy < 3) {
+      score += 18
+      reasons.push('paladin-safe-window')
+    }
+  } else if (hero.id === 'H02') score -= 35
+  if (hero.id === 'H03') {
+    const high = state.player.energy >= 4 && ai.hp <= 5
+    if (high && action.targetId === 'C02') {
+      score += 70
+      reasons.push('seal-heavy')
+    } else if (action.targetId === 'C03') {
+      score += 62
+      reasons.push('seal-guard')
+    } else score += 12
+  }
+  return { score, reasons }
+}
+
 export function scoreAction(state, action) {
+  if (!action.cardId) return scoreSkillOnly(state, action)
   const ai = state.ai
   const player = state.player
   const hero = HEROES[ai.heroId]
@@ -249,7 +276,8 @@ function chooseTactical(state, rng) {
       total: evaluated.score + rng() * JITTER,
     }
   })
-  ranked.sort((a, b) => b.total - a.total || a.action.cardId.localeCompare(b.action.cardId))
+  const actionKey = (action) => action.cardId || 'skill'
+  ranked.sort((a, b) => b.total - a.total || actionKey(a.action).localeCompare(actionKey(b.action)))
   if (!ranked.length) {
     return { cardId: state.ai.hand[0], skill: false, targetId: null }
   }

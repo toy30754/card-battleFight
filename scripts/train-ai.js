@@ -32,6 +32,7 @@ function pick(actions, rng, scoreFn) {
 function aggressive(state, side, rng) {
   const actions = listLegalActions(state, side)
   return pick(actions, rng, (action) => {
+    if (!action.cardId) return action.skill ? 8 : 0
     const card = CARDS[action.cardId]
     let score = card.attack * 12 - card.cost
     if (action.cardId === 'C02') score += 7
@@ -45,6 +46,7 @@ function defensive(state, side, rng) {
   const actions = listLegalActions(state, side)
   const hero = HEROES[state[side].heroId]
   return pick(actions, rng, (action) => {
+    if (!action.cardId) return action.skill && hero.id === 'H02' && state[side].hp <= 6 ? 22 : 3
     const card = CARDS[action.cardId]
     let score = card.defense * 11 - card.attack * 2
     if (action.cardId === 'C03') score += 6
@@ -59,6 +61,7 @@ function tempo(state, side, rng) {
   const energy = state[side].energy
   const actions = listLegalActions(state, side)
   return pick(actions, rng, (action) => {
+    if (!action.cardId) return 4
     if (energy < 6 && action.cardId === 'C05') return 24
     if (energy >= 3 && action.cardId === 'C02') return 20 + (action.skill ? 4 : 0)
     if (action.cardId === 'C01') return 9

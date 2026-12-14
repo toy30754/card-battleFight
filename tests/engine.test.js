@@ -605,6 +605,152 @@ test('隨機對局都會結束，且行動當下永遠有合法牌', () => {
   }
 })
 
+test('只使用技能：聖騎士 3 能量不打出卡牌，攻 0 防 0 且不加能量', () => {
+  const state = duel({
+    player: { heroId: 'H02', hp: 6, energy: 3, hand: ['C01', 'C02', 'C03', 'C04'] },
+    ai: { heroId: 'H01', hp: 10, energy: 4, hand: ['C01', 'C03', 'C04', 'C05'] },
+  })
+  const only = { cardId: null, skill: true, targetId: null }
+  assert.equal(validateAction(state, 'player', only).ok, true)
+  assert.equal(validateAction(state, 'player', act('C01', true)).code, 'LOW_ENERGY')
+  assert.equal(skillAvailability(state, 'player').state, 'ready')
+  const actions = listLegalActions(state, 'player')
+  assert.equal(actions.filter((action) => action.skill && !action.cardId).length, 1)
+  assert.equal(actions.some((action) => action.skill && action.cardId), false)
+  const exchange = resolveExchange(state, only, act('C01'))
+  const damage = event(exchange, 'damage')
+  const pay = event(exchange, 'pay')
+  assert.equal(damage.playerAttack, 0)
+  assert.equal(damage.playerDefense, 0)
+  assert.equal(damage.toPlayer, 1)
+  assert.equal(damage.toAi, 0)
+  assert.equal(pay.player.gained, 0)
+  assert.equal(pay.player.skillEnergy, 3)
+  assert.equal(pay.player.cardCost, 0)
+  assert.equal(pay.player.skillOnly, true)
+  assert.equal(exchange.player.energy, 0)
+  assert.equal(exchange.player.hp, 7)
+  assert.equal(exchange.player.skillReadyTurn, 6)
+  assert.equal(exchange.playerAction.skillOnly, true)
+  const log = formatExchangeLog(2, 'H02', 'H01', exchange).join('\n')
+  assert.match(log, /你只使用【聖光祝禱】（攻 0、防 0，不加能量）/)
+  assert.match(log, /對手打出「輕擊」/)
+})
+
+test('只使用技能：影賊 2 能量可封印，對手的牌照常結算', () => {
+  const state = duel({
+    player: { heroId: 'H04', hp: 10, energy: 4, hand: ['C01', 'C02', 'C03', 'C04'] },
+    ai: { heroId: 'H03', hp: 8, energy: 2, hand: ['C01', 'C02', 'C03', 'C04'] },
+  })
+  const only = { cardId: null, skill: true, targetId: 'C02' }
+  assert.equal(validateAction(state, 'ai', only).ok, true)
+  assert.equal(validateAction(state, 'ai', act('C01', true, 'C02')).code, 'LOW_ENERGY')
+  const exchange = resolveExchange(state, act('C02'), only)
+  const damage = event(exchange, 'damage')
+  assert.equal(damage.aiAttack, 0)
+  assert.equal(damage.aiDefense, 0)
+  assert.equal(damage.toAi, 3)
+  assert.equal(damage.toPlayer, 0)
+  assert.equal(event(exchange, 'pay').ai.gained, 0)
+  assert.equal(event(exchange, 'pay').ai.skillEnergy, 2)
+  assert.equal(exchange.ai.energy, 0)
+  assert.equal(exchange.ai.hp, 5)
+  assert.equal(exchange.player.sealedCardNextTurn, 'C02')
+  assert.equal(exchange.ai.guaranteedCardNextTurn, 'C02')
+  assert.equal(exchange.ai.skillReadyTurn, 6)
+  assert.equal(exchange.aiAction.skillOnly, true)
+  const log = formatExchangeLog(2, 'H04', 'H03', exchange).join('\n')
+  assert.match(log, /對手只使用【暗影竊取】（攻 0、防 0，不加能量）/)
+  assert.match(log, /你打出「重擊」/)
+})
+
+test('雙方都只使用技能時沒有卡牌傷害，回復與封印仍生效', () => {
+  const state = duel({
+    player: { heroId: 'H02', hp: 6, energy: 3, hand: ['C01', 'C02', 'C03', 'C04'] },
+    ai: { heroId: 'H03', hp: 9, energy: 2, hand: ['C01', 'C02', 'C03', 'C04'] },
+  })
+  const exchange = resolveExchange(
+    state,
+    { cardId: null, skill: true, targetId: null },
+    { cardId: null, skill: true, targetId: 'C03' },
+  )
+  const damage = event(exchange, 'damage')
+  assert.equal(damage.toPlayer, 0)
+  assert.equal(damage.toAi, 0)
+  assert.equal(damage.playerDefense, 0)
+  assert.equal(damage.aiDefense, 0)
+  assert.equal(exchange.player.hp, 8)
+  assert.equal(exchange.ai.hp, 9)
+  assert.equal(exchange.player.energy, 0)
+  assert.equal(exchange.ai.energy, 0)
+  assert.equal(event(exchange, 'pay').player.gained, 0)
+  assert.equal(event(exchange, 'pay').ai.gained, 0)
+  assert.equal(event(exchange, 'reflect').toPlayer, 0)
+  assert.equal(event(exchange, 'reflect').toAi, 0)
+  assert.equal(exchange.player.sealedCardNextTurn, 'C03')
+  assert.equal(exchange.ai.guaranteedCardNextTurn, 'C03')
+  const log = formatExchangeLog(2, 'H02', 'H03', exchange).join('\n')
+  assert.match(log, /你只使用【聖光祝禱】/)
+  assert.match(log, /對手只使用【暗影竊取】/)
+})
+
+test('只使用技能不加能量；同一回合改搭發呆仍會 +1', () => {
+  const spec = {
+    player: { heroId: 'H02', hp: 6, energy: 3, hand: ['C05', 'C01', 'C03', 'C04'] },
+    ai: { heroId: 'H04', hp: 10, energy: 4, hand: ['C05', 'C01', 'C03', 'C04'] },
+  }
+  const only = resolveExchange(duel(spec), { cardId: null, skill: true, targetId: null }, act('C05'))
+  const idle = resolveExchange(duel(spec), act('C05', true), act('C05'))
+  assert.equal(event(only, 'pay').player.gained, 0)
+  assert.equal(event(idle, 'pay').player.gained, 1)
+  assert.equal(only.player.energy, 0)
+  assert.equal(idle.player.energy, 1)
+  assert.equal(only.player.hp, idle.player.hp)
+})
+
+test('只使用技能不開放給狂戰士、被動角色、盲局或能量不足', () => {
+  const berserker = duel({ player: { heroId: 'H01', hp: 8, energy: 6, hand: ['C01', 'C02', 'C03', 'C04'] } })
+  assert.equal(validateAction(berserker, 'player', { cardId: null, skill: true, targetId: null }).code, 'NEED_CARD')
+  assert.equal(listLegalActions(berserker, 'player').some((action) => !action.cardId), false)
+
+  const passive = duel({ turn: 3, player: { heroId: 'H05', energy: 6 } })
+  assert.equal(validateAction(passive, 'player', { cardId: null, skill: true, targetId: null }).code, 'PASSIVE')
+  assert.equal(listLegalActions(passive, 'player').some((action) => !action.cardId), false)
+
+  const blind = duel({
+    turn: 1,
+    isRevealed: false,
+    player: { heroId: 'H02', hp: 6, energy: 4, skillReadyTurn: 1 },
+  })
+  assert.equal(validateAction(blind, 'player', { cardId: null, skill: true, targetId: null }).code, 'TURN1_LOCK')
+
+  const short = duel({ player: { heroId: 'H02', hp: 6, energy: 2, hand: ['C01', 'C02', 'C03', 'C04'] } })
+  assert.equal(validateAction(short, 'player', { cardId: null, skill: true, targetId: null }).code, 'LOW_ENERGY')
+  assert.equal(skillAvailability(short, 'player').message, '能量不足')
+
+  const full = duel({ player: { heroId: 'H02', hp: 10, energy: 3, hand: ['C01', 'C02', 'C03', 'C04'] } })
+  assert.equal(validateAction(full, 'player', { cardId: null, skill: true, targetId: null }).code, 'FULL_HP')
+
+  const thief = duel({ player: { heroId: 'H03', energy: 2, hand: ['C01', 'C02', 'C03', 'C04'] } })
+  assert.equal(validateAction(thief, 'player', { cardId: null, skill: true, targetId: null }).code, 'NEED_TARGET')
+  assert.equal(validateAction(thief, 'player', { cardId: null, skill: true, targetId: 'C05' }).code, 'BAD_TARGET')
+  const aimed = listLegalActions(thief, 'player').filter((action) => !action.cardId)
+  assert.deepEqual(aimed.map((action) => action.targetId), ['C01', 'C02', 'C03', 'C04'])
+})
+
+test('只使用技能沒有攻擊力，荊棘力場不會反傷', () => {
+  const state = duel({
+    turn: 3,
+    player: { heroId: 'H02', hp: 6, energy: 3, hand: ['C01', 'C02', 'C03', 'C04'] },
+    ai: { heroId: 'H05', hp: 8, energy: 4, hand: ['C01', 'C03', 'C04', 'C05'] },
+  })
+  const exchange = resolveExchange(state, { cardId: null, skill: true, targetId: null }, act('C03'))
+  assert.equal(event(exchange, 'damage').toAi, 0)
+  assert.equal(event(exchange, 'reflect').toPlayer, 0)
+  assert.equal(event(exchange, 'reflect').toAi, 0)
+  assert.equal(exchange.player.hp, 8)
+})
+
 function playCheap(state) {
   const playerCard = cheapestPlayable(state.player.hand, state.player.heroId, state.player.energy, state.turn)
   const aiCard = cheapestPlayable(state.ai.hand, state.ai.heroId, state.ai.energy, state.turn)
