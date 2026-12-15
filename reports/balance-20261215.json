@@ -1,0 +1,983 @@
+{
+  "meta": {
+    "seed": 20261215,
+    "gamesPerHero": 200,
+    "maxTurns": 48,
+    "heroes": [
+      "H01",
+      "H02",
+      "H03",
+      "H04",
+      "H05"
+    ],
+    "games": 1000,
+    "selectionSeconds": 8,
+    "benchTurnCap": 48,
+    "ai": "chooseAction",
+    "elapsedMs": 789,
+    "date": "2026-12-15"
+  },
+  "notes": [
+    "對戰勝率 = 勝 / (勝 + 負)，平手不計入。45%–55% 與 60/40 都用這個定義。剛好落在邊界不算超出。",
+    "勝%、平%、負% 的分母是該英雄當觀測方的局數。",
+    "每名英雄當觀測方打固定局數，對手從英雄池均勻隨機，允許鏡像。觀測方每局隨機坐在 player 或 ai。",
+    "矩陣的列是觀測英雄，欄是對手。列與欄對調是另一批對局，不是同一批的反面。",
+    "同一種子下，局序依「英雄在名單中的位置、該英雄的第幾局」混合。把每英雄局數加大，只會在每個英雄後面加局。",
+    "回合上限預設 48，與 scripts/train-ai.js 相同。打滿仍未分勝負記為平手（上限）。",
+    "技能/回合只計主動技能勾選。時空法師與荊棘守衛的被動另計在被動回合。只技能僅聖騎士與影賊可以。",
+    "每回合選牌以 8 秒估計，而且一回合只計一次（實機只累計玩家選牌的時間，雙方同時選牌不會加倍）。回合數 × 8 秒大於該方案的總時間時，這局會計入「會碰到該總時間」。單回合 15／20／30 秒的超時沒有模擬。血量相同時實機會進驟死、對局還會繼續；這裡只估計會不會碰到總時間。"
+  ],
+  "heroes": [
+    {
+      "id": "H01",
+      "name": "狂戰士",
+      "role": "爆發破防",
+      "games": 200,
+      "wins": 56,
+      "draws": 69,
+      "losses": 75,
+      "winRate": 0.28,
+      "drawRate": 0.345,
+      "lossRate": 0.375,
+      "decisiveRate": 0.42748091603053434,
+      "turnsTotal": 3298,
+      "avgTurns": 16.49,
+      "medianTurns": 16,
+      "avgWinnerHp": 2.3969465648854964,
+      "winnerHpSamples": 131,
+      "avgEnergy": 0.76,
+      "skill": 462,
+      "skillOnly": 0,
+      "passiveTurns": 0,
+      "skillPerTurn": 0.1400848999393572,
+      "skillOnlyPerTurn": 0,
+      "passivePerTurn": 0,
+      "cardPlays": 3298,
+      "cards": [
+        {
+          "id": "C01",
+          "name": "輕擊",
+          "count": 779,
+          "rate": 0.23620375985445724,
+          "perTurn": 0.23620375985445724
+        },
+        {
+          "id": "C02",
+          "name": "重擊",
+          "count": 625,
+          "rate": 0.18950879320800484,
+          "perTurn": 0.18950879320800484
+        },
+        {
+          "id": "C03",
+          "name": "大防禦",
+          "count": 965,
+          "rate": 0.2926015767131595,
+          "perTurn": 0.2926015767131595
+        },
+        {
+          "id": "C04",
+          "name": "反擊架勢",
+          "count": 352,
+          "rate": 0.10673135233474833,
+          "perTurn": 0.10673135233474833
+        },
+        {
+          "id": "C05",
+          "name": "發呆",
+          "count": 577,
+          "rate": 0.17495451788963007,
+          "perTurn": 0.17495451788963007
+        }
+      ],
+      "endings": {
+        "ko": 131,
+        "doubleKo": 69,
+        "cap": 0,
+        "noLegal": 0,
+        "illegal": 0
+      },
+      "seat": {
+        "player": {
+          "games": 93,
+          "wins": 27,
+          "losses": 35,
+          "draws": 31,
+          "decisiveRate": 0.43548387096774194
+        },
+        "ai": {
+          "games": 107,
+          "wins": 29,
+          "losses": 40,
+          "draws": 38,
+          "decisiveRate": 0.42028985507246375
+        }
+      }
+    },
+    {
+      "id": "H02",
+      "name": "聖騎士",
+      "role": "續航反打",
+      "games": 200,
+      "wins": 76,
+      "draws": 63,
+      "losses": 61,
+      "winRate": 0.38,
+      "drawRate": 0.315,
+      "lossRate": 0.305,
+      "decisiveRate": 0.5547445255474452,
+      "turnsTotal": 5084,
+      "avgTurns": 25.42,
+      "medianTurns": 22,
+      "avgWinnerHp": 3.6204379562043796,
+      "winnerHpSamples": 137,
+      "avgEnergy": 0.825,
+      "skill": 512,
+      "skillOnly": 135,
+      "passiveTurns": 0,
+      "skillPerTurn": 0.1007081038552321,
+      "skillOnlyPerTurn": 0.026553894571203777,
+      "passivePerTurn": 0,
+      "cardPlays": 4949,
+      "cards": [
+        {
+          "id": "C01",
+          "name": "輕擊",
+          "count": 1341,
+          "rate": 0.27096383107698524,
+          "perTurn": 0.26376868607395754
+        },
+        {
+          "id": "C02",
+          "name": "重擊",
+          "count": 555,
+          "rate": 0.11214386744796928,
+          "perTurn": 0.10916601101494885
+        },
+        {
+          "id": "C03",
+          "name": "大防禦",
+          "count": 1374,
+          "rate": 0.27763184481713477,
+          "perTurn": 0.2702596380802518
+        },
+        {
+          "id": "C04",
+          "name": "反擊架勢",
+          "count": 433,
+          "rate": 0.08749242271165893,
+          "perTurn": 0.08516915814319434
+        },
+        {
+          "id": "C05",
+          "name": "發呆",
+          "count": 1246,
+          "rate": 0.25176803394625175,
+          "perTurn": 0.24508261211644375
+        }
+      ],
+      "endings": {
+        "ko": 137,
+        "doubleKo": 44,
+        "cap": 19,
+        "noLegal": 0,
+        "illegal": 0
+      },
+      "seat": {
+        "player": {
+          "games": 88,
+          "wins": 32,
+          "losses": 23,
+          "draws": 33,
+          "decisiveRate": 0.5818181818181818
+        },
+        "ai": {
+          "games": 112,
+          "wins": 44,
+          "losses": 38,
+          "draws": 30,
+          "decisiveRate": 0.5365853658536586
+        }
+      }
+    },
+    {
+      "id": "H03",
+      "name": "影賊",
+      "role": "控場讀心",
+      "games": 200,
+      "wins": 29,
+      "draws": 33,
+      "losses": 138,
+      "winRate": 0.145,
+      "drawRate": 0.165,
+      "lossRate": 0.69,
+      "decisiveRate": 0.17365269461077845,
+      "turnsTotal": 4148,
+      "avgTurns": 20.74,
+      "medianTurns": 19,
+      "avgWinnerHp": 3.143712574850299,
+      "winnerHpSamples": 167,
+      "avgEnergy": 0.715,
+      "skill": 378,
+      "skillOnly": 77,
+      "passiveTurns": 0,
+      "skillPerTurn": 0.09112825458052073,
+      "skillOnlyPerTurn": 0.018563162970106076,
+      "passivePerTurn": 0,
+      "cardPlays": 4071,
+      "cards": [
+        {
+          "id": "C01",
+          "name": "輕擊",
+          "count": 941,
+          "rate": 0.23114713829525915,
+          "perTurn": 0.2268563162970106
+        },
+        {
+          "id": "C02",
+          "name": "重擊",
+          "count": 446,
+          "rate": 0.10955539179562761,
+          "perTurn": 0.10752169720347156
+        },
+        {
+          "id": "C03",
+          "name": "大防禦",
+          "count": 1576,
+          "rate": 0.38712846966347336,
+          "perTurn": 0.3799421407907425
+        },
+        {
+          "id": "C04",
+          "name": "反擊架勢",
+          "count": 366,
+          "rate": 0.0899042004421518,
+          "perTurn": 0.08823529411764706
+        },
+        {
+          "id": "C05",
+          "name": "發呆",
+          "count": 742,
+          "rate": 0.1822647998034881,
+          "perTurn": 0.17888138862102218
+        }
+      ],
+      "endings": {
+        "ko": 167,
+        "doubleKo": 33,
+        "cap": 0,
+        "noLegal": 0,
+        "illegal": 0
+      },
+      "seat": {
+        "player": {
+          "games": 110,
+          "wins": 16,
+          "losses": 79,
+          "draws": 15,
+          "decisiveRate": 0.16842105263157894
+        },
+        "ai": {
+          "games": 90,
+          "wins": 13,
+          "losses": 59,
+          "draws": 18,
+          "decisiveRate": 0.18055555555555555
+        }
+      }
+    },
+    {
+      "id": "H04",
+      "name": "時空法師",
+      "role": "減費節奏",
+      "games": 200,
+      "wins": 83,
+      "draws": 64,
+      "losses": 53,
+      "winRate": 0.415,
+      "drawRate": 0.32,
+      "lossRate": 0.265,
+      "decisiveRate": 0.6102941176470589,
+      "turnsTotal": 4556,
+      "avgTurns": 22.78,
+      "medianTurns": 21,
+      "avgWinnerHp": 2.5220588235294117,
+      "winnerHpSamples": 136,
+      "avgEnergy": 1.375,
+      "skill": 0,
+      "skillOnly": 0,
+      "passiveTurns": 1446,
+      "skillPerTurn": 0,
+      "skillOnlyPerTurn": 0,
+      "passivePerTurn": 0.3173836698858648,
+      "cardPlays": 4556,
+      "cards": [
+        {
+          "id": "C01",
+          "name": "輕擊",
+          "count": 770,
+          "rate": 0.16900790166812993,
+          "perTurn": 0.16900790166812993
+        },
+        {
+          "id": "C02",
+          "name": "重擊",
+          "count": 1015,
+          "rate": 0.22278314310798947,
+          "perTurn": 0.22278314310798947
+        },
+        {
+          "id": "C03",
+          "name": "大防禦",
+          "count": 1125,
+          "rate": 0.24692712906057945,
+          "perTurn": 0.24692712906057945
+        },
+        {
+          "id": "C04",
+          "name": "反擊架勢",
+          "count": 940,
+          "rate": 0.20632133450395082,
+          "perTurn": 0.20632133450395082
+        },
+        {
+          "id": "C05",
+          "name": "發呆",
+          "count": 706,
+          "rate": 0.1549604916593503,
+          "perTurn": 0.1549604916593503
+        }
+      ],
+      "endings": {
+        "ko": 136,
+        "doubleKo": 61,
+        "cap": 3,
+        "noLegal": 0,
+        "illegal": 0
+      },
+      "seat": {
+        "player": {
+          "games": 99,
+          "wins": 41,
+          "losses": 26,
+          "draws": 32,
+          "decisiveRate": 0.6119402985074627
+        },
+        "ai": {
+          "games": 101,
+          "wins": 42,
+          "losses": 27,
+          "draws": 32,
+          "decisiveRate": 0.6086956521739131
+        }
+      }
+    },
+    {
+      "id": "H05",
+      "name": "荊棘守衛",
+      "role": "防禦反傷",
+      "games": 200,
+      "wins": 73,
+      "draws": 62,
+      "losses": 65,
+      "winRate": 0.365,
+      "drawRate": 0.31,
+      "lossRate": 0.325,
+      "decisiveRate": 0.5289855072463768,
+      "turnsTotal": 5312,
+      "avgTurns": 26.56,
+      "medianTurns": 24,
+      "avgWinnerHp": 2.7246376811594204,
+      "winnerHpSamples": 138,
+      "avgEnergy": 1.8,
+      "skill": 0,
+      "skillOnly": 0,
+      "passiveTurns": 1696,
+      "skillPerTurn": 0,
+      "skillOnlyPerTurn": 0,
+      "passivePerTurn": 0.3192771084337349,
+      "cardPlays": 5312,
+      "cards": [
+        {
+          "id": "C01",
+          "name": "輕擊",
+          "count": 812,
+          "rate": 0.15286144578313254,
+          "perTurn": 0.15286144578313254
+        },
+        {
+          "id": "C02",
+          "name": "重擊",
+          "count": 966,
+          "rate": 0.18185240963855423,
+          "perTurn": 0.18185240963855423
+        },
+        {
+          "id": "C03",
+          "name": "大防禦",
+          "count": 1843,
+          "rate": 0.3469503012048193,
+          "perTurn": 0.3469503012048193
+        },
+        {
+          "id": "C04",
+          "name": "反擊架勢",
+          "count": 546,
+          "rate": 0.10278614457831325,
+          "perTurn": 0.10278614457831325
+        },
+        {
+          "id": "C05",
+          "name": "發呆",
+          "count": 1145,
+          "rate": 0.2155496987951807,
+          "perTurn": 0.2155496987951807
+        }
+      ],
+      "endings": {
+        "ko": 138,
+        "doubleKo": 47,
+        "cap": 15,
+        "noLegal": 0,
+        "illegal": 0
+      },
+      "seat": {
+        "player": {
+          "games": 95,
+          "wins": 35,
+          "losses": 30,
+          "draws": 30,
+          "decisiveRate": 0.5384615384615384
+        },
+        "ai": {
+          "games": 105,
+          "wins": 38,
+          "losses": 35,
+          "draws": 32,
+          "decisiveRate": 0.5205479452054794
+        }
+      }
+    }
+  ],
+  "matchups": {
+    "ids": [
+      "H01",
+      "H02",
+      "H03",
+      "H04",
+      "H05"
+    ],
+    "cells": [
+      [
+        {
+          "games": 37,
+          "wins": 5,
+          "losses": 13,
+          "draws": 19,
+          "winRate": 0.13513513513513514,
+          "decisiveRate": 0.2777777777777778
+        },
+        {
+          "games": 44,
+          "wins": 16,
+          "losses": 17,
+          "draws": 11,
+          "winRate": 0.36363636363636365,
+          "decisiveRate": 0.48484848484848486
+        },
+        {
+          "games": 28,
+          "wins": 13,
+          "losses": 5,
+          "draws": 10,
+          "winRate": 0.4642857142857143,
+          "decisiveRate": 0.7222222222222222
+        },
+        {
+          "games": 39,
+          "wins": 9,
+          "losses": 16,
+          "draws": 14,
+          "winRate": 0.23076923076923078,
+          "decisiveRate": 0.36
+        },
+        {
+          "games": 52,
+          "wins": 13,
+          "losses": 24,
+          "draws": 15,
+          "winRate": 0.25,
+          "decisiveRate": 0.35135135135135137
+        }
+      ],
+      [
+        {
+          "games": 38,
+          "wins": 13,
+          "losses": 14,
+          "draws": 11,
+          "winRate": 0.34210526315789475,
+          "decisiveRate": 0.48148148148148145
+        },
+        {
+          "games": 39,
+          "wins": 12,
+          "losses": 11,
+          "draws": 16,
+          "winRate": 0.3076923076923077,
+          "decisiveRate": 0.5217391304347826
+        },
+        {
+          "games": 39,
+          "wins": 29,
+          "losses": 4,
+          "draws": 6,
+          "winRate": 0.7435897435897436,
+          "decisiveRate": 0.8787878787878788
+        },
+        {
+          "games": 43,
+          "wins": 10,
+          "losses": 21,
+          "draws": 12,
+          "winRate": 0.23255813953488372,
+          "decisiveRate": 0.3225806451612903
+        },
+        {
+          "games": 41,
+          "wins": 12,
+          "losses": 11,
+          "draws": 18,
+          "winRate": 0.2926829268292683,
+          "decisiveRate": 0.5217391304347826
+        }
+      ],
+      [
+        {
+          "games": 45,
+          "wins": 7,
+          "losses": 28,
+          "draws": 10,
+          "winRate": 0.15555555555555556,
+          "decisiveRate": 0.2
+        },
+        {
+          "games": 38,
+          "wins": 4,
+          "losses": 30,
+          "draws": 4,
+          "winRate": 0.10526315789473684,
+          "decisiveRate": 0.11764705882352941
+        },
+        {
+          "games": 45,
+          "wins": 15,
+          "losses": 22,
+          "draws": 8,
+          "winRate": 0.3333333333333333,
+          "decisiveRate": 0.40540540540540543
+        },
+        {
+          "games": 33,
+          "wins": 0,
+          "losses": 30,
+          "draws": 3,
+          "winRate": 0,
+          "decisiveRate": 0
+        },
+        {
+          "games": 39,
+          "wins": 3,
+          "losses": 28,
+          "draws": 8,
+          "winRate": 0.07692307692307693,
+          "decisiveRate": 0.0967741935483871
+        }
+      ],
+      [
+        {
+          "games": 37,
+          "wins": 18,
+          "losses": 5,
+          "draws": 14,
+          "winRate": 0.4864864864864865,
+          "decisiveRate": 0.782608695652174
+        },
+        {
+          "games": 41,
+          "wins": 20,
+          "losses": 7,
+          "draws": 14,
+          "winRate": 0.4878048780487805,
+          "decisiveRate": 0.7407407407407407
+        },
+        {
+          "games": 29,
+          "wins": 20,
+          "losses": 4,
+          "draws": 5,
+          "winRate": 0.6896551724137931,
+          "decisiveRate": 0.8333333333333334
+        },
+        {
+          "games": 47,
+          "wins": 10,
+          "losses": 15,
+          "draws": 22,
+          "winRate": 0.2127659574468085,
+          "decisiveRate": 0.4
+        },
+        {
+          "games": 46,
+          "wins": 15,
+          "losses": 22,
+          "draws": 9,
+          "winRate": 0.32608695652173914,
+          "decisiveRate": 0.40540540540540543
+        }
+      ],
+      [
+        {
+          "games": 39,
+          "wins": 12,
+          "losses": 15,
+          "draws": 12,
+          "winRate": 0.3076923076923077,
+          "decisiveRate": 0.4444444444444444
+        },
+        {
+          "games": 39,
+          "wins": 11,
+          "losses": 12,
+          "draws": 16,
+          "winRate": 0.28205128205128205,
+          "decisiveRate": 0.4782608695652174
+        },
+        {
+          "games": 37,
+          "wins": 23,
+          "losses": 6,
+          "draws": 8,
+          "winRate": 0.6216216216216216,
+          "decisiveRate": 0.7931034482758621
+        },
+        {
+          "games": 40,
+          "wins": 14,
+          "losses": 18,
+          "draws": 8,
+          "winRate": 0.35,
+          "decisiveRate": 0.4375
+        },
+        {
+          "games": 45,
+          "wins": 13,
+          "losses": 14,
+          "draws": 18,
+          "winRate": 0.28888888888888886,
+          "decisiveRate": 0.48148148148148145
+        }
+      ]
+    ]
+  },
+  "turns": {
+    "avg": 22.398,
+    "p50": 20,
+    "p90": 38,
+    "max": 48,
+    "capHits": 37,
+    "capShare": 0.037,
+    "histogram": [
+      {
+        "start": 1,
+        "end": 18,
+        "label": "1–18",
+        "cap": false,
+        "presetIds": [],
+        "count": 422,
+        "share": 0.422
+      },
+      {
+        "start": 19,
+        "end": 26,
+        "label": "19–26",
+        "cap": false,
+        "presetIds": [
+          "t15"
+        ],
+        "count": 304,
+        "share": 0.304
+      },
+      {
+        "start": 27,
+        "end": 37,
+        "label": "27–37",
+        "cap": false,
+        "presetIds": [
+          "t15",
+          "t20"
+        ],
+        "count": 167,
+        "share": 0.167
+      },
+      {
+        "start": 38,
+        "end": 47,
+        "label": "38–47",
+        "cap": false,
+        "presetIds": [
+          "t15",
+          "t20",
+          "t30"
+        ],
+        "count": 68,
+        "share": 0.068
+      },
+      {
+        "start": 48,
+        "end": 48,
+        "label": "48",
+        "cap": true,
+        "presetIds": [
+          "t15",
+          "t20",
+          "t30"
+        ],
+        "count": 39,
+        "share": 0.039
+      }
+    ]
+  },
+  "endings": {
+    "ko": 709,
+    "doubleKo": 254,
+    "cap": 37,
+    "noLegal": 0,
+    "illegal": 0
+  },
+  "summary": {
+    "avgWinnerHp": 2.8970380818053596,
+    "winnerHpSamples": 709,
+    "drawGames": 291,
+    "drawRate": 0.291
+  },
+  "seat": {
+    "decisiveGames": 709,
+    "playerWins": 350,
+    "aiWins": 359,
+    "playerWinRate": 0.4936530324400564
+  },
+  "timeEstimates": [
+    {
+      "id": "t15",
+      "label": "每回合 15 秒，總時間 2 分 30 秒",
+      "turnSeconds": 15,
+      "matchSeconds": 150,
+      "threshold": 19,
+      "hits": 578,
+      "games": 1000,
+      "share": 0.578
+    },
+    {
+      "id": "t20",
+      "label": "每回合 20 秒，總時間 3 分 30 秒",
+      "turnSeconds": 20,
+      "matchSeconds": 210,
+      "threshold": 27,
+      "hits": 274,
+      "games": 1000,
+      "share": 0.274
+    },
+    {
+      "id": "t30",
+      "label": "每回合 30 秒，總時間 5 分鐘",
+      "turnSeconds": 30,
+      "matchSeconds": 300,
+      "threshold": 38,
+      "hits": 107,
+      "games": 1000,
+      "share": 0.107
+    }
+  ],
+  "invariants": {
+    "ok": true,
+    "hpMin": -3,
+    "hpMax": 10,
+    "energyMin": 0,
+    "energyMax": 10,
+    "turn1Skills": 0,
+    "handMisses": 0,
+    "illegalActions": 0,
+    "violationCount": 0,
+    "violations": [],
+    "gamesEnded": 1000
+  },
+  "flags": {
+    "heroes": [
+      {
+        "id": "H01",
+        "name": "狂戰士",
+        "decisiveRate": 0.42748091603053434,
+        "games": 200,
+        "wins": 56,
+        "losses": 75,
+        "draws": 69
+      },
+      {
+        "id": "H02",
+        "name": "聖騎士",
+        "decisiveRate": 0.5547445255474452,
+        "games": 200,
+        "wins": 76,
+        "losses": 61,
+        "draws": 63
+      },
+      {
+        "id": "H03",
+        "name": "影賊",
+        "decisiveRate": 0.17365269461077845,
+        "games": 200,
+        "wins": 29,
+        "losses": 138,
+        "draws": 33
+      },
+      {
+        "id": "H04",
+        "name": "時空法師",
+        "decisiveRate": 0.6102941176470589,
+        "games": 200,
+        "wins": 83,
+        "losses": 53,
+        "draws": 64
+      }
+    ],
+    "matchups": [
+      {
+        "row": "H01",
+        "column": "H01",
+        "decisiveRate": 0.2777777777777778,
+        "games": 37,
+        "wins": 5,
+        "losses": 13,
+        "draws": 19
+      },
+      {
+        "row": "H01",
+        "column": "H03",
+        "decisiveRate": 0.7222222222222222,
+        "games": 28,
+        "wins": 13,
+        "losses": 5,
+        "draws": 10
+      },
+      {
+        "row": "H01",
+        "column": "H04",
+        "decisiveRate": 0.36,
+        "games": 39,
+        "wins": 9,
+        "losses": 16,
+        "draws": 14
+      },
+      {
+        "row": "H01",
+        "column": "H05",
+        "decisiveRate": 0.35135135135135137,
+        "games": 52,
+        "wins": 13,
+        "losses": 24,
+        "draws": 15
+      },
+      {
+        "row": "H02",
+        "column": "H03",
+        "decisiveRate": 0.8787878787878788,
+        "games": 39,
+        "wins": 29,
+        "losses": 4,
+        "draws": 6
+      },
+      {
+        "row": "H02",
+        "column": "H04",
+        "decisiveRate": 0.3225806451612903,
+        "games": 43,
+        "wins": 10,
+        "losses": 21,
+        "draws": 12
+      },
+      {
+        "row": "H03",
+        "column": "H01",
+        "decisiveRate": 0.2,
+        "games": 45,
+        "wins": 7,
+        "losses": 28,
+        "draws": 10
+      },
+      {
+        "row": "H03",
+        "column": "H02",
+        "decisiveRate": 0.11764705882352941,
+        "games": 38,
+        "wins": 4,
+        "losses": 30,
+        "draws": 4
+      },
+      {
+        "row": "H03",
+        "column": "H04",
+        "decisiveRate": 0,
+        "games": 33,
+        "wins": 0,
+        "losses": 30,
+        "draws": 3
+      },
+      {
+        "row": "H03",
+        "column": "H05",
+        "decisiveRate": 0.0967741935483871,
+        "games": 39,
+        "wins": 3,
+        "losses": 28,
+        "draws": 8
+      },
+      {
+        "row": "H04",
+        "column": "H01",
+        "decisiveRate": 0.782608695652174,
+        "games": 37,
+        "wins": 18,
+        "losses": 5,
+        "draws": 14
+      },
+      {
+        "row": "H04",
+        "column": "H02",
+        "decisiveRate": 0.7407407407407407,
+        "games": 41,
+        "wins": 20,
+        "losses": 7,
+        "draws": 14
+      },
+      {
+        "row": "H04",
+        "column": "H03",
+        "decisiveRate": 0.8333333333333334,
+        "games": 29,
+        "wins": 20,
+        "losses": 4,
+        "draws": 5
+      },
+      {
+        "row": "H05",
+        "column": "H03",
+        "decisiveRate": 0.7931034482758621,
+        "games": 37,
+        "wins": 23,
+        "losses": 6,
+        "draws": 8
+      }
+    ]
+  }
+}
