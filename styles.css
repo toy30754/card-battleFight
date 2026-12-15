@@ -539,6 +539,14 @@ button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .reaction { text-align: center; color: var(--gold); margin: 6px 0; }
 .sheet-actions, .center-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .center-actions { justify-content: center; }
+.sheet-actions > button,
+.center-actions > button,
+.rg-close {
+  flex: none;
+  white-space: nowrap;
+  min-width: 72px;
+  padding: 0 16px;
+}
 .rules-copy { color: var(--text); font-size: 13px; line-height: 1.6; }
 .rules-copy ol { padding-left: 1.2em; }
 details { margin-top: 8px; }
@@ -590,7 +598,7 @@ td.bad { color: #fca5a5; }
   padding: 10px 12px 4px;
 }
 .rules-sheet h2 { margin: 0; text-align: left; font-size: 18px; }
-.rg-close { min-height: 40px; padding: 0 14px; }
+.rg-close { min-height: 40px; }
 .rg-tabs {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
