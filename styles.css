@@ -434,7 +434,7 @@ button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .banner-kicker { margin: 0; color: var(--gold); font-size: 11px; letter-spacing: 0.14em; text-align: center; }
 .banner-title { margin: 0; text-align: center; font-weight: 800; }
 .banner-lines, .passive-note { margin: 2px 0 0; text-align: center; color: var(--text); font-size: 12px; line-height: 1.4; text-shadow: 0 1px 4px #000; }
-.vfx-slash::after, .vfx-heal::after, .vfx-thorn::after {
+.vfx-slash::after, .vfx-heal::after, .vfx-thorn::after, .vfx-backstab::after, .vfx-backstab-miss::after {
   content: "";
   position: absolute;
   inset: 18% 10%;
@@ -446,6 +446,85 @@ button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .vfx-slash::after { background: linear-gradient(115deg, transparent 40%, rgba(239, 68, 68, 0.55), transparent 60%); }
 .vfx-heal::after { background: radial-gradient(circle, rgba(34, 197, 94, 0.45), transparent 65%); }
 .vfx-thorn::after { background: repeating-linear-gradient(90deg, transparent 0 10px, rgba(34, 197, 94, 0.35) 10px 12px); }
+.vfx-backstab::after { background: radial-gradient(circle, rgba(167, 139, 250, 0.55), transparent 68%); }
+.vfx-backstab-miss::after { background: radial-gradient(circle, rgba(148, 163, 184, 0.28), transparent 68%); }
+.pop.pierce { color: #c4b5fd; }
+.pop.pill {
+  background: rgba(8, 12, 20, 0.92);
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 22px;
+}
+.pops.stab { z-index: 5; display: block; }
+.pops.stab .pop {
+  position: absolute;
+  left: 0;
+  right: 0;
+  width: max-content;
+  margin-left: auto;
+  margin-right: auto;
+}
+.pops.stab .pop.opp { top: 8px; }
+.pops.stab .pop.mine { bottom: 132px; }
+.stab-board {
+  position: absolute;
+  z-index: 4;
+  left: 8px;
+  right: 8px;
+  bottom: 44px;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  pointer-events: none;
+}
+.stab-pair {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 14px;
+  background: #0d131f;
+  border: 1px solid var(--line);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
+}
+.stab-pair.is-hit { border-color: #22c55e; }
+.stab-pair.is-miss { border-color: #64748b; }
+.stab-who { writing-mode: vertical-rl; font-size: 11px; font-weight: 800; letter-spacing: 0.12em; color: var(--gold); }
+.stab-fig { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.stab-fig img, .stab-empty { width: 52px; height: 52px; object-fit: contain; border-radius: 8px; background: #121a28; }
+.stab-empty {
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--line);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 800;
+}
+.stab-fig figcaption { font-size: 10px; color: var(--text); line-height: 1.2; white-space: nowrap; }
+.stab-mark { font-size: 16px; font-weight: 900; text-shadow: 0 2px 6px #000; }
+.stab-mark.hit { color: var(--green); }
+.stab-mark.miss { color: #cbd5e1; }
+.guess-sheet { max-width: 100%; }
+.guess-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.guess-card {
+  min-height: 96px;
+  background: #121a28;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--text);
+  padding: 8px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.guess-card img { width: 56px; height: 56px; object-fit: contain; }
+.guess-card.selected { box-shadow: 0 0 0 2px #A78BFA; }
+.guess-actions { justify-content: stretch; }
+.guess-actions > button { flex: 1; }
 
 .hand {
   height: 160px;
@@ -510,6 +589,19 @@ button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .floater { position: absolute; right: 0; top: -10px; font-weight: 900; font-size: 12px; animation: pop 0.7s ease; }
 .floater.down { color: var(--red); }
 .floater.up { color: var(--green); }
+.floater.stab {
+  top: -14px;
+  right: -2px;
+  z-index: 3;
+  font-size: 14px;
+  line-height: 1.2;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #0d131f;
+  border: 1px solid currentColor;
+  white-space: nowrap;
+}
+.floater.stab.down { color: #c4b5fd; }
 
 .overlay {
   position: absolute;

@@ -71,6 +71,8 @@ test('參數預設、覆寫與未知英雄', () => {
   assert.equal(defaults.gamesPerHero, 200)
   assert.equal(defaults.maxTurns, 48)
   assert.equal(defaults.heroes, null)
+  assert.equal(defaults.thiefGuess, 'informed')
+  assert.throws(() => parseArgs(['--thief-guess', 'peek']))
   const custom = parseArgs([
     '--games-per-hero', '10',
     '--seed', '7',

@@ -1,4 +1,4 @@
-import { CARDS, HEROES, HERO_LIST, SEALABLE_IDS } from './data.js'
+import { CARDS, GUESS_IDS, HEROES, HERO_LIST } from './data.js'
 import {
   adjustedCost,
   allowsSkillOnly,
@@ -49,6 +49,7 @@ const FAST = QUERY.has('instant')
 const STEP_MS = FAST ? 20 : 560
 const REVEAL_MS = FAST ? 30 : 1600
 const TIE_HARNESS = QUERY.get('tie') === '1'
+const DEMO = ['hit', 'miss', 'ai-hit'].includes(QUERY.get('demo')) ? QUERY.get('demo') : ''
 
 function parseClockQuery(value) {
   if (!value) return null
@@ -92,12 +93,19 @@ function portraitButton(side, src, rim, alt, label, open) {
   return `<button class="portrait-btn" type="button" data-action="hero-info" data-side="${side}" data-testid="${testid}" aria-haspopup="dialog" aria-expanded="${open ? 'true' : 'false'}" aria-label="${esc(label)}">${portrait(src, rim, alt)}<span class="info-badge" aria-hidden="true">ⓘ</span></button>`
 }
 
-function floater(key, floaters) {
+function floater(key, floaters, step) {
   const hit = floaters.find((item) => item.key === key)
   if (!hit) return ''
   const cls = hit.d > 0 ? 'up' : 'down'
-  const text = hit.d > 0 ? `+${hit.d}` : String(hit.d)
-  return `<span class="floater ${cls}">${text}</span>`
+  const side = key.startsWith('player') ? 'player' : 'ai'
+  const stabHp = hit.d < 0 && key.endsWith('Hp') && step?.stabOn?.[side]
+  const stabEn = hit.d > 0 && key.endsWith('Energy') && step?.stabGain?.[side]
+  let text = hit.d > 0 ? `+${hit.d}` : String(hit.d)
+  if (stabHp) text = `穿透 ${hit.d}`
+  else if (hit.d < 0 && key.endsWith('Hp') && step?.thornOn?.[side]) text = `反傷 ${hit.d}`
+  else if (stabEn) text = `能量 +${hit.d}`
+  const tag = stabHp ? ' data-testid="pierce-pop"' : (stabEn ? ' data-testid="energy-pop"' : '')
+  return `<span class="floater ${cls}${stabHp || stabEn ? ' stab' : ''}"${tag}>${text}</span>`
 }
 
 function releaseFocus(container) {
@@ -120,6 +128,7 @@ export function mount(root) {
   let settingsOpen = false
   let logOpen = false
   let pickerOpen = false
+  let guessDraft = null
   let skillInfo = null
   let climax = false
   let token = 0
@@ -149,6 +158,13 @@ export function mount(root) {
   })
 
   root.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && pickerOpen) {
+      event.preventDefault()
+      pickerOpen = false
+      playCue('close-seal')
+      render()
+      return
+    }
     if (event.key === 'Escape' && skillInfo) {
       event.preventDefault()
       skillInfo = null
@@ -219,7 +235,7 @@ export function mount(root) {
       intent = { cardId: intent.cardId, skill: next.skill, targetId: next.targetId }
       if (next.notice) notice = next.notice
     }
-    if (intent.skill && match.player.heroId === 'H03' && !intent.targetId) notice = '請選擇封印目標'
+    if (intent.skill && match.player.heroId === 'H03' && !intent.targetId) notice = '請選擇要猜的牌'
   }
 
   function onAction(action, data) {
@@ -347,9 +363,11 @@ export function mount(root) {
       return
     }
     if (action === 'open-seal' && canChoose()) {
+      guessDraft = intent.targetId
       pickerOpen = true
       playCue('open-seal')
       render()
+      root.querySelector('[data-testid="guess-picker"]')?.focus()
       return
     }
     if (action === 'close-seal') {
@@ -358,12 +376,23 @@ export function mount(root) {
       render()
       return
     }
-    if (action === 'seal' && canChoose()) {
+    if (action === 'guess' && canChoose()) {
+      if (!GUESS_IDS.includes(data.card)) return
+      guessDraft = data.card
+      render()
+      return
+    }
+    if (action === 'guess-confirm' && canChoose()) {
+      if (!GUESS_IDS.includes(guessDraft)) {
+        notice = '請選擇要猜的牌'
+        render()
+        return
+      }
       const arming = !intent.skill
-      intent = { ...intent, skill: true, targetId: data.card }
+      intent = { ...intent, skill: true, targetId: guessDraft }
       const next = reconcileIntent(match, 'player', intent)
       intent = { cardId: intent.cardId, skill: next.skill, targetId: next.targetId }
-      notice = next.notice || (intent.skill ? `已指定封印「${CARDS[data.card].name}」` : '')
+      notice = next.notice || (intent.skill ? `已預測「${CARDS[guessDraft].name}」` : '')
       pickerOpen = false
       playCue(next.skill ? 'seal' : 'error', next.skill ? { arm: arming } : {})
       render()
@@ -398,9 +427,11 @@ export function mount(root) {
       return
     }
     if (hero.id === 'H03' && !intent.skill) {
+      guessDraft = intent.targetId
       pickerOpen = true
       playCue('open-seal')
       render()
+      root.querySelector('[data-testid="guess-picker"]')?.focus()
       return
     }
     const turningOn = !intent.skill
@@ -549,7 +580,7 @@ export function mount(root) {
       aiHp: match.ai.hp,
       aiEnergy: match.ai.energy,
     }
-    const aiAction = chooseAiAction(match, Math.random)
+    const aiAction = scriptedOpponent(action) || chooseAiAction(match, Math.random)
     let advance = true
     if (clock?.suddenDeath) {
       const preview = resolveExchange(match, action, aiAction)
@@ -649,7 +680,7 @@ export function mount(root) {
     }
     applyStep(0)
     render()
-    schedule(myToken, STEP_MS)
+    schedule(myToken, dwellFor(0))
   }
 
   function schedule(myToken, delay) {
@@ -667,7 +698,7 @@ export function mount(root) {
         presentation.index += 1
         applyStep(presentation.index)
         render()
-        schedule(myToken, STEP_MS)
+        schedule(myToken, dwellFor(presentation.index))
         return
       }
       if (presentation.revealPending) {
@@ -769,6 +800,25 @@ export function mount(root) {
       })
     }
     render()
+  }
+
+  function dwellFor(index) {
+    return presentation?.steps[index]?.dwell || STEP_MS
+  }
+
+  function scriptedOpponent(playerAction) {
+    if (!DEMO) return null
+    if (DEMO === 'ai-hit') {
+      const played = playerAction?.cardId || 'C03'
+      if (!match.ai.hand.includes('C01')) match.ai.hand = [...match.ai.hand, 'C01']
+      return { cardId: 'C01', skill: true, targetId: played }
+    }
+    const guess = playerAction?.targetId
+    const cardId = DEMO === 'hit'
+      ? (GUESS_IDS.includes(guess) ? guess : 'C03')
+      : (GUESS_IDS.find((id) => id !== guess) || 'C01')
+    if (!match.ai.hand.includes(cardId)) match.ai.hand = [...match.ai.hand, cardId]
+    return { cardId, skill: false, targetId: null }
   }
 
   function stopPresentation() {
@@ -882,15 +932,16 @@ export function mount(root) {
     const fx = step?.fx || ''
     return `
       <section class="battle${busy ? ' is-busy' : ''}${clock?.suddenDeath ? ' is-sudden' : ''}">
-        ${opponentPanel(shown, floaters, blindHero)}
+        ${opponentPanel(shown, floaters, blindHero, step)}
         ${clock?.suddenDeath && match.phase !== 'gameover' ? suddenBanner() : ''}
         <section class="arena ${fx}" style="background-image:url('${ART.bg}')" aria-live="polite">
           ${arenaSlots(blindHero)}
-          <div class="pops">${arenaPops(floaters, step)}</div>
+          <div class="pops${step?.stabOn || step?.stabGain || step?.thornOn ? ' stab' : ''}">${arenaPops(floaters, step)}</div>
+          ${step?.html || ''}
           ${step ? `<p class="banner-kicker">${esc(step.kicker)}</p><p class="banner-title">${esc(step.title)}</p><p class="banner-lines">${step.lines.map(esc).join('<br>')}</p>` : `<p class="banner-lines">${chooseBanner()}</p>`}
           ${match.turnNotice && !busy ? `<p class="passive-note">${esc(match.turnNotice)}</p>` : ''}
         </section>
-        ${playerPanel(shown, floaters, busy)}
+        ${playerPanel(shown, floaters, busy, step)}
         ${handHtml(busy)}
       </section>
       ${presentation?.mode === 'reveal' ? revealOverlay() : ''}
@@ -940,12 +991,12 @@ export function mount(root) {
   function faceCard(action, heroId) {
     const hero = HEROES[heroId]
     if (!action.cardId && action.skill) {
-      const target = action.targetId ? `<small>封印「${esc(CARDS[action.targetId].name)}」</small>` : ''
+      const target = action.targetId ? `<small>預測「${esc(CARDS[action.targetId].name)}」</small>` : ''
       return `<div class="face skill-only" data-testid="skill-only-face"><b>只使用技能</b><small>【${esc(hero.skillName)}】</small><small>攻 0 / 防 0</small><small>不加能量</small>${target}</div>`
     }
     const card = CARDS[action.cardId]
     const skill = action.skill ? `<small>【${esc(hero.skillName)}】</small>` : ''
-    const target = action.targetId ? `<small>封印「${esc(CARDS[action.targetId].name)}」</small>` : ''
+    const target = action.targetId ? `<small>預測「${esc(CARDS[action.targetId].name)}」</small>` : ''
     return `<div class="face"><img src="${ART.cards[card.id]}" alt="" /><b>${esc(card.name)}</b>${skill}${target}</div>`
   }
 
@@ -958,7 +1009,7 @@ export function mount(root) {
     if (exchange) mine = faceCard(exchange.playerAction, match.player.heroId)
     else if (intent.skill && !intent.cardId && allowsSkillOnly(HEROES[match.player.heroId])) {
       const hero = HEROES[match.player.heroId]
-      const target = intent.targetId ? `<small>封印「${esc(CARDS[intent.targetId].name)}」</small>` : ''
+      const target = intent.targetId ? `<small>預測「${esc(CARDS[intent.targetId].name)}」</small>` : ''
       mine = `<div class="preview skill-only" data-testid="skill-only-preview"><span class="skill-flag">${skillGlyph(hero.id)}只使用技能</span><b>【${esc(hero.skillName)}】</b><small>攻 0 / 防 0</small><small>不加能量</small>${target}</div>`
     } else if (intent.cardId) {
       const skill = intent.skill ? `<span class="skill-flag">${skillGlyph(match.player.heroId)}已宣告</span>` : ''
@@ -979,16 +1030,30 @@ export function mount(root) {
   }
 
   function arenaPops(floaters, step) {
-    return floaters.map((item) => {
+    const shown = floaters.filter((item) => {
+      const who = item.key.startsWith('player') ? 'player' : 'ai'
+      if (item.key.endsWith('Hp') && step?.stabOn?.[who]) return false
+      if (item.key.endsWith('Energy') && step?.stabGain?.[who]) return false
+      return true
+    })
+    return shown.map((item) => {
       const heal = item.d > 0
-      const reflect = step?.fx === 'thorn' && item.d < 0
-      const text = heal ? `+${item.d}` : (reflect ? `反傷 ${item.d}` : String(item.d))
-      const side = item.key.startsWith('player') ? 'mine' : 'opp'
-      return `<b class="pop ${heal ? 'heal' : 'harm'} ${side}">${text}</b>`
+      const who = item.key.startsWith('player') ? 'player' : 'ai'
+      const side = who === 'player' ? 'mine' : 'opp'
+      const pierce = !heal && item.key.endsWith('Hp') && step?.stabOn?.[who]
+      const thorn = !heal && item.key.endsWith('Hp') && step?.thornOn?.[who]
+      const refund = heal && item.key.endsWith('Energy') && step?.stabGain?.[who]
+      let text = heal ? `+${item.d}` : String(item.d)
+      if (pierce) text = `穿透 ${item.d}`
+      else if (thorn) text = `反傷 ${item.d}`
+      else if (refund) text = `能量 +${item.d}`
+      const kind = pierce ? 'pierce' : (heal ? 'heal' : 'harm')
+      const pill = pierce || refund ? ' pill' : ''
+      return `<b class="pop ${kind} ${side}${pill}" ${pierce ? 'data-testid="pierce-pop"' : ''}${refund ? 'data-testid="energy-pop"' : ''}>${text}</b>`
     }).join('')
   }
 
-  function opponentPanel(shown, floaters, blindHero) {
+  function opponentPanel(shown, floaters, blindHero, step) {
     const hero = HEROES[match.ai.heroId]
     const name = blindHero ? '？？？' : hero.name
     const src = blindHero ? ART.unknown : ART.heroes[hero.id]
@@ -998,8 +1063,8 @@ export function mount(root) {
         ${portraitButton('ai', src, rim, name, blindHero ? '未知對手，查看說明' : `${name}，查看技能`, skillInfo?.side === 'ai')}
         <div class="who-body">
           <div class="who"><h2 data-testid="opponent-name">${esc(name)}</h2><span class="role">${blindHero ? '未知對手' : esc(hero.role)}</span></div>
-          <div class="seg-row"><span>血</span>${segments(shown.aiHp, 10, 'hp')}<b class="num">${Math.max(0, shown.aiHp)}</b>${floater('aiHp', floaters)}</div>
-          <div class="seg-row"><span>能</span>${segments(shown.aiEnergy, 10, 'energy')}<b class="num">${shown.aiEnergy}</b>${floater('aiEnergy', floaters)}</div>
+          <div class="seg-row"><span>血</span>${segments(shown.aiHp, 10, 'hp')}<b class="num">${Math.max(0, shown.aiHp)}</b>${floater('aiHp', floaters, step)}</div>
+          <div class="seg-row"><span>能</span>${segments(shown.aiEnergy, 10, 'energy')}<b class="num">${shown.aiEnergy}</b>${floater('aiEnergy', floaters, step)}</div>
           ${blindHero ? '<span class="pill">技能隱藏</span>' : foePill()}
         </div>
       </section>
@@ -1015,7 +1080,7 @@ export function mount(root) {
     return `<span class="pill">${skillGlyph(hero.id)}${esc(hero.skillName)} · ${esc(text)}</span>`
   }
 
-  function playerPanel(shown, floaters, busy) {
+  function playerPanel(shown, floaters, busy, step) {
     const hero = HEROES[match.player.heroId]
     return `
       <section class="you">
@@ -1023,8 +1088,8 @@ export function mount(root) {
           ${portraitButton('player', ART.heroes[hero.id], HERO_RIM[hero.id], hero.name, `${hero.name}，查看技能`, skillInfo?.side === 'player')}
           <div>
             <h2 data-testid="player-name">${esc(hero.name)}</h2>
-            <div class="seg-row"><span>血</span>${segments(shown.playerHp, 10, 'hp')}<b class="num" data-testid="player-hp">${Math.max(0, shown.playerHp)}</b>${floater('playerHp', floaters)}</div>
-            <div class="seg-row"><span>能</span>${segments(shown.playerEnergy, 10, 'energy')}<b class="num" data-testid="player-energy">${shown.playerEnergy}</b>${floater('playerEnergy', floaters)}</div>
+            <div class="seg-row"><span>血</span>${segments(shown.playerHp, 10, 'hp')}<b class="num" data-testid="player-hp">${Math.max(0, shown.playerHp)}</b>${floater('playerHp', floaters, step)}</div>
+            <div class="seg-row"><span>能</span>${segments(shown.playerEnergy, 10, 'energy')}<b class="num" data-testid="player-energy">${shown.playerEnergy}</b>${floater('playerEnergy', floaters, step)}</div>
             <p class="notice" data-testid="notice">${esc(notice)}</p>
           </div>
         </div>
@@ -1048,8 +1113,12 @@ export function mount(root) {
     }
     const armed = intent.skill
     const locked = availability.state !== 'ready'
-    const label = locked ? availability.message : (armed ? `已宣告${hero.id === 'H03' && intent.targetId ? ` · ${CARDS[intent.targetId].name}` : ''}` : hero.skillName)
-    return `<button class="skill-toggle${armed ? ' armed' : ''}" type="button" data-action="skill" data-testid="skill-toggle" aria-pressed="${armed}" ${locked ? 'disabled' : ''}>${skillGlyph(hero.id)}<span>${esc(label)}</span></button>`
+    const predicted = hero.id === 'H03' && intent.targetId ? CARDS[intent.targetId].name : ''
+    const armedLabel = hero.id === 'H03' ? `已預測${predicted ? ` · ${predicted}` : ''}` : '已宣告'
+    const label = locked ? availability.message : (armed ? armedLabel : hero.skillName)
+    const detail = !locked && !armed ? hero.costLabel : ''
+    const tip = `${hero.skillName}：${hero.skillDesc}（${hero.costLabel}）`
+    return `<button class="skill-toggle${armed ? ' armed' : ''}" type="button" data-action="skill" data-testid="skill-toggle" aria-pressed="${armed}" title="${esc(tip)}" aria-label="${esc(tip)}" ${locked ? 'disabled' : ''}>${skillGlyph(hero.id)}<span>${esc(label)}${detail ? `<small>${esc(detail)}</small>` : ''}</span></button>`
   }
 
   function handHtml() {
@@ -1192,22 +1261,23 @@ export function mount(root) {
   }
 
   function sealModal() {
+    const hero = HEROES.H03
     return `
-      <div class="overlay">
-        <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="seal-title">
-          <h2 id="seal-title">暗影竊取 · 指定封印</h2>
-          <p class="rules-copy">選擇 1 張基礎牌（不含發呆）。下一回合對手抽不到該牌，且你必定抽到該牌。</p>
-          <div class="seal-grid">
-            ${SEALABLE_IDS.map((id) => `
-              <button class="seal-card${intent.targetId === id ? ' selected' : ''}" type="button" data-action="seal" data-card="${id}" data-testid="seal-${id}">
-                <b>${esc(CARDS[id].name)}</b>
+      <div class="overlay" data-testid="guess-overlay">
+        <div class="sheet guess-sheet" role="dialog" aria-modal="true" aria-labelledby="seal-title" data-testid="guess-picker" tabindex="-1">
+          <h2 id="seal-title">暗影背刺</h2>
+          <p class="rules-copy">猜對手這回合出的牌。${esc(hero.costLabel)}</p>
+          <div class="guess-grid">
+            ${GUESS_IDS.map((id) => `
+              <button class="guess-card${guessDraft === id ? ' selected' : ''}" type="button" data-action="guess" data-card="${id}" data-testid="guess-${id}" aria-pressed="${guessDraft === id}">
                 <img src="${ART.cards[id]}" alt="" />
-                <small>${CARDS[id].cost} 能量 · 攻 ${CARDS[id].attack} / 防 ${CARDS[id].defense}</small>
+                <b>${esc(CARDS[id].name)}</b>
               </button>
             `).join('')}
           </div>
-          <div class="sheet-actions">
-            <button class="solid" type="button" data-action="close-seal">取消</button>
+          <div class="sheet-actions guess-actions">
+            <button class="solid" type="button" data-action="close-seal" data-testid="guess-cancel">取消</button>
+            <button class="gold" type="button" data-action="guess-confirm" data-testid="guess-confirm" ${guessDraft ? '' : 'disabled'}>確認</button>
           </div>
         </div>
       </div>
@@ -1216,7 +1286,7 @@ export function mount(root) {
 
   function actionLine(who, action, hero) {
     if (!action.cardId && action.skill) {
-      const target = action.targetId ? `，封印「${CARDS[action.targetId].name}」` : ''
+      const target = action.targetId ? `，預測「${CARDS[action.targetId].name}」` : ''
       return `${who}只使用【${hero.skillName}】${target}（攻 0、防 0，不加能量）`
     }
     const card = CARDS[action.cardId]
@@ -1298,35 +1368,39 @@ export function mount(root) {
       },
     })
 
-    if (byType.reflect.toPlayer || byType.reflect.toAi) {
+    const reflect = byType.reflect
+    const stabs = [reflect.playerBackstab, reflect.aiBackstab].filter(Boolean)
+    if (reflect.toPlayer || reflect.toAi || stabs.length) {
       const lines = []
-      if (byType.reflect.toPlayer) lines.push('你受到 1 點荊棘穿透傷害')
-      if (byType.reflect.toAi) lines.push('對手受到 1 點荊棘穿透傷害')
+      if (reflect.toPlayer) lines.push('你受到 1 點荊棘穿透傷害')
+      if (reflect.toAi) lines.push('對手受到 1 點荊棘穿透傷害')
+      const anyHit = stabs.some((info) => info.hit)
       steps.push({
         kicker: '順序 ④',
-        title: '傷害後觸發',
+        title: anyHit ? '暗影背刺' : (stabs.length ? '沒有刺中' : '傷害後觸發'),
         lines,
+        html: backstabBoard(reflect, exchange),
         sounds: cues.reflect,
-        fx: 'vfx-thorn',
-        apply(shown) {
-          shown.playerHp = byType.reflect.playerHp
-          shown.aiHp = byType.reflect.aiHp
+        fx: anyHit ? 'vfx-backstab' : (stabs.length ? 'vfx-backstab-miss' : 'vfx-thorn'),
+        dwell: stabs.length ? (DEMO ? 20000 : 1400) : STEP_MS,
+        stabOn: {
+          player: Boolean(reflect.aiBackstab?.hit),
+          ai: Boolean(reflect.playerBackstab?.hit),
         },
-      })
-    }
-
-    const status = byType.status
-    if (status.cancelled || status.playerGuarantee || status.aiGuarantee) {
-      const lines = []
-      if (status.cancelled) lines.push(`雙方都對「${CARDS[exchange.playerAction.targetId].name}」施放暗影竊取，效果互相抵銷`)
-      if (status.playerGuarantee) lines.push(`你封印了對手下回合的「${CARDS[status.playerGuarantee].name}」`)
-      if (status.aiGuarantee) lines.push(`對手封印了你下回合的「${CARDS[status.aiGuarantee].name}」`)
-      steps.push({
-        kicker: '順序 ⑤',
-        title: '狀態預約',
-        lines,
-        sounds: cues.status,
-        apply() {},
+        stabGain: {
+          player: (reflect.playerBackstab?.gained || 0) > 0,
+          ai: (reflect.aiBackstab?.gained || 0) > 0,
+        },
+        thornOn: {
+          player: reflect.toPlayer > 0,
+          ai: reflect.toAi > 0,
+        },
+        apply(shown) {
+          shown.playerHp = reflect.playerHp
+          shown.aiHp = reflect.aiHp
+          if (reflect.playerBackstab?.gained) shown.playerEnergy += reflect.playerBackstab.gained
+          if (reflect.aiBackstab?.gained) shown.aiEnergy += reflect.aiBackstab.gained
+        },
       })
     }
 
@@ -1344,9 +1418,9 @@ export function mount(root) {
 
   const fixtures = {
     paladin: { heroId: 'H02', hp: 7, energy: 3, ai: 'H01' },
-    thief: { heroId: 'H03', hp: 8, energy: 2, ai: 'H02' },
+    thief: { heroId: 'H03', hp: 8, energy: 1, ai: 'H02' },
   }
-  const fixture = fixtures[new URLSearchParams(location.search).get('fixture') || '']
+  const fixture = fixtures[DEMO ? 'thief' : (new URLSearchParams(location.search).get('fixture') || '')]
   if (fixture) {
     match = makeState({
       turn: 2,
@@ -1368,12 +1442,54 @@ export function mount(root) {
       log: ['第 2 回合。能量恰好只夠技能時，可以只使用技能。'],
     })
     screen = 'battle'
+    if (DEMO) {
+      match.player.energy = 6
+      match.player.hand = ['C01', 'C02', 'C03', 'C05']
+      match.ai.energy = 6
+      match.ai.hand = ['C01', 'C02', 'C03', 'C05']
+      match.ai.hp = 10
+      match.log = ['第 2 回合。可以施放暗影背刺。']
+      if (DEMO === 'ai-hit') {
+        match.player.heroId = 'H02'
+        match.ai.heroId = 'H03'
+      }
+    }
     if (TIE_HARNESS) match.ai.hp = match.player.hp
     armMatchClock()
   }
 
   startClockLoop()
   render()
+}
+
+function stabFigure(cardId, caption) {
+  if (!cardId || !CARDS[cardId]) {
+    return `<figure class="stab-fig"><span class="stab-empty">未出牌</span><figcaption>${esc(caption)}</figcaption></figure>`
+  }
+  const card = CARDS[cardId]
+  return `<figure class="stab-fig"><img src="${ART.cards[card.id]}" alt="${esc(card.name)}" /><figcaption>${esc(caption)} ${esc(card.name)}</figcaption></figure>`
+}
+
+function backstabBoard(reflect, exchange) {
+  const parts = []
+  let anyHit = false
+  const add = (who, info, actualId, testid) => {
+    if (!info) return
+    if (info.hit) anyHit = true
+    const mark = info.hit ? '命中' : '落空'
+    parts.push(`
+      <div class="stab-pair ${info.hit ? 'is-hit' : 'is-miss'}" data-testid="${testid}">
+        <span class="stab-who">${esc(who)}</span>
+        ${stabFigure(info.guess, '預測')}
+        <b class="stab-mark ${info.hit ? 'hit' : 'miss'}">${mark}</b>
+        ${stabFigure(actualId, actualId ? '實際' : '未出牌')}
+      </div>
+    `)
+  }
+  add('你', reflect.playerBackstab, exchange.aiAction.cardId, 'backstab-player')
+  add('對手', reflect.aiBackstab, exchange.playerAction.cardId, 'backstab-ai')
+  if (!parts.length) return ''
+  return `<div class="stab-board" data-testid="backstab-reveal" data-result="${anyHit ? 'hit' : 'miss'}">${parts.join('')}</div>`
 }
 
 function describePay(label, info) {

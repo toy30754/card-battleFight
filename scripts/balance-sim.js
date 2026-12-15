@@ -10,7 +10,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { chooseAction } from '../src/ai.js'
+import { chooseAction, getThiefGuessMode, setThiefGuessMode } from '../src/ai.js'
 import { CARD_LIST, CARDS, HEROES, HERO_LIST, MAX_ENERGY, MAX_HP } from '../src/data.js'
 import {
   applyActions,
@@ -163,6 +163,8 @@ export function playMatch({ heroA, heroIds, seed, maxTurns }) {
     violations: [],
     handMisses: 0,
     illegalActions: 0,
+    backstabUses: 0,
+    backstabHits: 0,
   }
 
   while (state.phase !== 'gameover' && game.turns < maxTurns) {
@@ -195,7 +197,12 @@ export function playMatch({ heroA, heroIds, seed, maxTurns }) {
     const focalHero = seatA === 'player' ? state.player.heroId : state.ai.heroId
     if (isPassiveTurn(state.turn) && (focalHero === 'H04' || focalHero === 'H05')) passiveTurns += 1
 
-    applyActions(state, playerAction, aiAction, rng)
+    const { exchange } = applyActions(state, playerAction, aiAction, rng)
+    const stab = exchange.events.find((event) => event.type === 'reflect')?.[seatA === 'player' ? 'playerBackstab' : 'aiBackstab']
+    if (stab) {
+      game.backstabUses += 1
+      if (stab.hit) game.backstabHits += 1
+    }
     game.turns += 1
     const alive = state.phase !== 'gameover'
     observeFighter(game, state.player, alive)
@@ -281,6 +288,9 @@ function finishHero(row, turns) {
     passiveTurns: row.passiveTurns,
     skillPerTurn: row.turnsTotal ? row.skill / row.turnsTotal : null,
     skillOnlyPerTurn: row.turnsTotal ? row.skillOnly / row.turnsTotal : null,
+    backstabUses: row.backstabUses || 0,
+    backstabHits: row.backstabHits || 0,
+    backstabHitRate: row.backstabUses ? row.backstabHits / row.backstabUses : null,
     passivePerTurn: row.turnsTotal ? row.passiveTurns / row.turnsTotal : null,
     cardPlays,
     cards: CARD_IDS.map((id) => ({
@@ -355,7 +365,18 @@ export function simulate({
   gamesPerHero = DEFAULT_GAMES_PER_HERO,
   maxTurns = BENCH_TURN_CAP,
   heroes = null,
+  thiefGuess = 'informed',
 } = {}) {
+  const previousGuess = getThiefGuessMode()
+  setThiefGuessMode(thiefGuess)
+  try {
+    return simulateInner({ seed, gamesPerHero, maxTurns, heroes, thiefGuess })
+  } finally {
+    setThiefGuessMode(previousGuess)
+  }
+}
+
+function simulateInner({ seed, gamesPerHero, maxTurns, heroes, thiefGuess }) {
   const heroIds = resolveHeroes(heroes)
   const rows = new Map()
   const turnsByHero = new Map()
@@ -426,6 +447,8 @@ export function simulate({
       row.energySum += game.energyA
       row.skill += game.skill
       row.skillOnly += game.skillOnly
+      row.backstabUses = (row.backstabUses || 0) + game.backstabUses
+      row.backstabHits = (row.backstabHits || 0) + game.backstabHits
       row.passiveTurns += game.passiveTurns
       for (const id of CARD_IDS) row.cards[id] += game.cards[id]
       const key = endingKey(game.end)
@@ -526,6 +549,7 @@ export function simulate({
       selectionSeconds: SELECTION_SECONDS,
       benchTurnCap: BENCH_TURN_CAP,
       ai: 'chooseAction',
+      thiefGuess,
     },
     notes: REPORT_NOTES,
     heroes: heroesOut,
@@ -774,7 +798,7 @@ export function interpret(report) {
     ? `擊殺局裡玩家席勝率 ${pct(report.seat.playerWinRate)}（${report.seat.playerWins}／${report.seat.decisiveGames}）。${seatGap != null && seatGap <= 0.03 ? '與五成的差距在三個百分點以內。' : `與五成相差 ${pct(seatGap)}。`}${seatSplitText}`
     : '這次沒有擊殺局，無法計算座位勝率。'
   return [
-    `共 ${report.meta.games} 局，雙方都是出貨版 chooseAction，第 1 回合盲局、主動技能、封印與被動都走引擎。平均 ${num(avg)} 回合、中位數 ${p50}、p90 ${p90}、最長 ${max}。雙倒平手 ${report.endings.doubleKo} 局（${pct(report.endings.doubleKo / report.meta.games)}），打滿回合上限 ${report.endings.cap} 局（${pct(report.turns.capShare)}）。`,
+    `共 ${report.meta.games} 局，雙方都是出貨版 chooseAction，第 1 回合盲局、主動技能、暗影背刺與被動都走引擎。平均 ${num(avg)} 回合、中位數 ${p50}、p90 ${p90}、最長 ${max}。雙倒平手 ${report.endings.doubleKo} 局（${pct(report.endings.doubleKo / report.meta.games)}），打滿回合上限 ${report.endings.cap} 局（${pct(report.turns.capShare)}）。`,
     balanceSentence(report),
     matchupRead(report),
     paceRead(report),
@@ -1005,6 +1029,7 @@ export function parseArgs(argv) {
     maxTurns: BENCH_TURN_CAP,
     json: null,
     report: null,
+    thiefGuess: 'informed',
     help: false,
   }
   for (let i = 0; i < argv.length; i += 1) {
@@ -1017,6 +1042,10 @@ export function parseArgs(argv) {
       opts.heroes = requireValue(arg, argv[++i]).split(',').map((id) => id.trim()).filter(Boolean)
     } else if (arg === '--json') opts.json = requireValue(arg, argv[++i])
     else if (arg === '--report') opts.report = requireValue(arg, argv[++i])
+    else if (arg === '--thief-guess') {
+      opts.thiefGuess = requireValue(arg, argv[++i])
+      if (!['informed', 'random'].includes(opts.thiefGuess)) throw new Error('--thief-guess 只接受 informed 或 random')
+    }
     else throw new Error(`未知參數：${arg}`)
   }
   if (opts.heroes) opts.heroes = resolveHeroes(opts.heroes)
@@ -1030,6 +1059,7 @@ export function usage() {
     '  --games-per-hero <n>   每名英雄當觀測方的局數（預設 200）',
     '  --seed <n>             亂數種子（預設 20261215）',
     '  --heroes <id,id>       英雄池，預設為資料裡的全部英雄',
+    '  --thief-guess <mode>   影賊暗影背刺的猜牌方式：informed（預設）或 random',
     '  --max-turns <n>        安全回合上限（預設 48，打滿記為平手）',
     '  --json <path>          把結果寫成 JSON',
     '  --report <path>        把結果寫成 Markdown',

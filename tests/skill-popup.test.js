@@ -77,9 +77,10 @@ test('已揭露時，自己與對手的技能彈窗都列出費用、冷卻、�
     who: '對手',
   })
   assert.match(cooling, /影賊/)
-  assert.match(cooling, /暗影竊取/)
-  assert.match(cooling, /2 能量/)
-  assert.match(cooling, /冷卻 3 回合/)
+  assert.match(cooling, /暗影背刺/)
+  assert.match(cooling, /1 能量/)
+  assert.match(cooling, /冷卻 2 回合/)
+  assert.match(cooling, /穿透/)
   assert.match(cooling, /尚餘 3 回合/)
   assert.match(cooling, /已解鎖，冷卻中/)
 

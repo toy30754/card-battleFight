@@ -387,52 +387,105 @@ test('狂戰士破防能打斷荊棘的無傷反彈', () => {
   assert.equal(event(without, 'reflect').toPlayer, 1)
 })
 
-test('8.1 雙影賊指定同一張牌時互相抵銷，能量與冷卻仍生效', () => {
+test('暗影背刺：雙影賊各自猜中，步驟 ④ 互刺 2 點穿透並各回 1 能量', () => {
   const state = duel({
     player: { heroId: 'H03', energy: 8, hand: ['C01', 'C02', 'C04', 'C05'] },
     ai: { heroId: 'H03', energy: 7, hand: ['C02', 'C01', 'C04', 'C05'] },
   })
-  const exchange = resolveExchange(state, act('C01', true, 'C03'), act('C02', true, 'C03'))
-  const status = event(exchange, 'status')
-  assert.equal(status.cancelled, true)
-  assert.equal(status.playerSeal, null)
-  assert.equal(status.playerGuarantee, null)
-  assert.equal(status.aiSeal, null)
-  assert.equal(status.aiGuarantee, null)
-  assert.equal(event(exchange, 'pay').player.energy, 5)
-  assert.equal(event(exchange, 'pay').ai.energy, 2)
-  assert.equal(exchange.player.skillReadyTurn, 6)
-  assert.equal(exchange.ai.skillReadyTurn, 6)
-  assert.match(formatExchangeLog(2, 'H03', 'H03', exchange).join('\n'), /互相抵銷/)
+  const exchange = resolveExchange(state, act('C01', true, 'C02'), act('C02', true, 'C01'))
+  assert.equal(event(exchange, 'pay').player.energy, 6)
+  assert.equal(event(exchange, 'pay').ai.energy, 3)
+  const damage = event(exchange, 'damage')
+  assert.equal(damage.toPlayer, 3)
+  assert.equal(damage.toAi, 1)
+  const reflect = event(exchange, 'reflect')
+  assert.equal(reflect.step, 4)
+  assert.deepEqual(reflect.playerBackstab, { guess: 'C02', hit: true, damage: 2, gained: 1 })
+  assert.deepEqual(reflect.aiBackstab, { guess: 'C01', hit: true, damage: 2, gained: 1 })
+  assert.equal(exchange.player.hp, 5)
+  assert.equal(exchange.ai.hp, 7)
+  assert.equal(exchange.player.energy, 7)
+  assert.equal(exchange.ai.energy, 4)
+  assert.equal(exchange.player.skillReadyTurn, 5)
+  assert.equal(exchange.ai.skillReadyTurn, 5)
+  assert.equal(exchange.player.sealedCardNextTurn, null)
+  assert.equal(exchange.ai.guaranteedCardNextTurn, null)
+  const log = formatExchangeLog(2, 'H03', 'H03', exchange).join('\n')
+  assert.match(log, /暗影背刺：你猜中「重擊」，對手受到 2 點穿透傷害/)
+  assert.match(log, /暗影背刺：對手猜中「輕擊」/)
 })
 
-test('雙影賊指定不同牌時，雙方的封印與必抽同時成立', () => {
+test('暗影背刺猜錯沒有效果，但能量與冷卻照扣；回能不超過上限 10', () => {
   const state = duel({
-    turn: 2,
     player: { heroId: 'H03', energy: 8, hand: ['C01', 'C02', 'C04', 'C05'] },
-    ai: { heroId: 'H03', energy: 8, hand: ['C01', 'C02', 'C04', 'C05'] },
+    ai: { heroId: 'H01', energy: 6, hand: ['C01', 'C02', 'C04', 'C05'] },
   })
-  const result = applyActions(state, act('C01', true, 'C03'), act('C02', true, 'C02'), mulberry32(5))
-  const status = event(result.exchange, 'status')
-  assert.equal(status.cancelled, false)
-  assert.equal(status.playerGuarantee, 'C03')
-  assert.equal(status.aiSeal, 'C03')
-  assert.equal(status.aiGuarantee, 'C02')
-  assert.equal(status.playerSeal, 'C02')
-  assert.deepEqual([...state.player.hand].sort(), ['C01', 'C03', 'C04', 'C05'])
-  assert.deepEqual([...state.ai.hand].sort(), ['C01', 'C02', 'C04', 'C05'])
-  assert.match(state.turnNotice, /大防禦/)
-  assert.match(state.turnNotice, /重擊/)
-  assert.equal(state.turn, 3)
+  const miss = resolveExchange(state, act('C01', true, 'C03'), act('C02'))
+  const reflect = event(miss, 'reflect')
+  assert.deepEqual(reflect.playerBackstab, { guess: 'C03', hit: false, damage: 0, gained: 0 })
+  assert.equal(reflect.aiHp, event(miss, 'damage').aiHp)
+  assert.equal(miss.player.energy, 6)
+  assert.equal(miss.player.skillReadyTurn, 5)
+  assert.match(formatExchangeLog(2, 'H03', 'H01', miss).join('\n'), /暗影背刺：你猜「大防禦」，沒有猜中/)
+
+  const capped = duel({
+    player: { heroId: 'H03', energy: 10, hand: ['C01', 'C02', 'C04', 'C05'] },
+    ai: { heroId: 'H01', energy: 6, hand: ['C01', 'C02', 'C04', 'C05'] },
+  })
+  const hit = resolveExchange(capped, act('C05', true, 'C04'), act('C04'))
+  assert.equal(event(hit, 'reflect').playerBackstab.hit, true)
+  assert.equal(hit.player.energy, 10)
+  assert.equal(event(hit, 'reflect').playerBackstab.gained, 0)
+  assert.equal(hit.ai.hp, event(hit, 'damage').aiHp - 2)
 })
 
-test('影賊不能指定發呆；第 1 回合不能開技能', () => {
+test('暗影背刺 CD 2：第 2 回合施放，第 3、4 回合冷卻，第 5 回合才能再用', () => {
+  const state = duel({
+    player: { heroId: 'H03', energy: 8, hand: ['C01', 'C02', 'C03', 'C05'] },
+    ai: { heroId: 'H04', hand: ['C05', 'C01', 'C03', 'C04'] },
+  })
+  const exchange = resolveExchange(state, act('C01', true, 'C05'), act('C05'))
+  assert.equal(exchange.player.skillReadyTurn, 5)
+  assert.equal(cooldownRemaining(exchange.player, 3), 2)
+  assert.equal(cooldownRemaining(exchange.player, 4), 1)
+  assert.equal(cooldownRemaining(exchange.player, 5), 0)
+  assert.equal(event(exchange, 'reflect').playerBackstab.hit, true)
+  assert.equal(event(exchange, 'reflect').step, 4)
+})
+
+test('暗影背刺的 2 點傷害無視防禦', () => {
+  const guarded = duel({
+    player: { heroId: 'H03', energy: 6, hand: ['C01', 'C02', 'C04', 'C05'] },
+    ai: { heroId: 'H02', hp: 10, energy: 4, hand: ['C03', 'C01', 'C04', 'C05'] },
+  })
+  const blocked = resolveExchange(guarded, act('C01', true, 'C03'), act('C03'))
+  assert.equal(event(blocked, 'damage').toAi, 0)
+  assert.equal(event(blocked, 'damage').aiEffectiveDef, 3)
+  assert.deepEqual(event(blocked, 'reflect').playerBackstab, { guess: 'C03', hit: true, damage: 2, gained: 1 })
+  assert.equal(blocked.ai.hp, 8)
+
+  const partial = resolveExchange(
+    duel({
+      player: { heroId: 'H03', energy: 6, hand: ['C01', 'C02', 'C04', 'C05'] },
+      ai: { heroId: 'H01', hp: 10, energy: 4, hand: ['C04', 'C01', 'C03', 'C05'] },
+    }),
+    act('C02', true, 'C04'),
+    act('C04'),
+  )
+  assert.equal(event(partial, 'damage').toAi, 2)
+  assert.equal(event(partial, 'damage').aiEffectiveDef, 1)
+  assert.equal(event(partial, 'reflect').playerBackstab.damage, 2)
+  assert.equal(partial.ai.hp, 6)
+})
+
+test('影賊可以猜發呆，但一定要猜一張牌；第 1 回合不能開技能', () => {
   const shadow = duel({
     turn: 2,
     player: { heroId: 'H03', energy: 8, hand: ['C01', 'C02', 'C03', 'C05'] },
   })
-  assert.equal(validateAction(shadow, 'player', act('C01', true, 'C05')).code, 'BAD_TARGET')
+  assert.equal(validateAction(shadow, 'player', act('C01', true, 'C05')).ok, true)
   assert.equal(validateAction(shadow, 'player', act('C01', true, null)).code, 'NEED_TARGET')
+  assert.equal(validateAction(shadow, 'player', act('C01', true, 'C09')).code, 'BAD_TARGET')
   assert.equal(validateAction(shadow, 'player', act('C01', true, 'C03')).ok, true)
 
   const blind = duel({
@@ -637,10 +690,10 @@ test('只使用技能：聖騎士 3 能量不打出卡牌，攻 0 防 0 且不�
   assert.match(log, /對手打出「輕擊」/)
 })
 
-test('只使用技能：影賊 2 能量可封印，對手的牌照常結算', () => {
+test('只使用技能：影賊 1 能量猜中，步驟 ④ 造成 2 點穿透並回 1 能量', () => {
   const state = duel({
     player: { heroId: 'H04', hp: 10, energy: 4, hand: ['C01', 'C02', 'C03', 'C04'] },
-    ai: { heroId: 'H03', hp: 8, energy: 2, hand: ['C01', 'C02', 'C03', 'C04'] },
+    ai: { heroId: 'H03', hp: 8, energy: 1, hand: ['C01', 'C02', 'C03', 'C04'] },
   })
   const only = { cardId: null, skill: true, targetId: 'C02' }
   assert.equal(validateAction(state, 'ai', only).ok, true)
@@ -652,19 +705,21 @@ test('只使用技能：影賊 2 能量可封印，對手的牌照常結算', ()
   assert.equal(damage.toAi, 3)
   assert.equal(damage.toPlayer, 0)
   assert.equal(event(exchange, 'pay').ai.gained, 0)
-  assert.equal(event(exchange, 'pay').ai.skillEnergy, 2)
-  assert.equal(exchange.ai.energy, 0)
+  assert.equal(event(exchange, 'pay').ai.skillEnergy, 1)
+  assert.equal(event(exchange, 'pay').ai.energy, 0)
+  assert.equal(event(exchange, 'reflect').aiBackstab.hit, true)
+  assert.equal(exchange.ai.energy, 1)
   assert.equal(exchange.ai.hp, 5)
-  assert.equal(exchange.player.sealedCardNextTurn, 'C02')
-  assert.equal(exchange.ai.guaranteedCardNextTurn, 'C02')
-  assert.equal(exchange.ai.skillReadyTurn, 6)
+  assert.equal(exchange.player.hp, 8)
+  assert.equal(exchange.ai.skillReadyTurn, 5)
   assert.equal(exchange.aiAction.skillOnly, true)
   const log = formatExchangeLog(2, 'H04', 'H03', exchange).join('\n')
-  assert.match(log, /對手只使用【暗影竊取】（攻 0、防 0，不加能量）/)
+  assert.match(log, /對手只使用【暗影背刺】（攻 0、防 0，不加能量）/)
   assert.match(log, /你打出「重擊」/)
+  assert.match(log, /暗影背刺：對手猜中「重擊」，你受到 2 點穿透傷害/)
 })
 
-test('雙方都只使用技能時沒有卡牌傷害，回復與封印仍生效', () => {
+test('雙方都只使用技能時沒有卡牌傷害，回復生效，影賊對沒出牌的對手必定猜錯', () => {
   const state = duel({
     player: { heroId: 'H02', hp: 6, energy: 3, hand: ['C01', 'C02', 'C03', 'C04'] },
     ai: { heroId: 'H03', hp: 9, energy: 2, hand: ['C01', 'C02', 'C03', 'C04'] },
@@ -682,16 +737,15 @@ test('雙方都只使用技能時沒有卡牌傷害，回復與封印仍生效',
   assert.equal(exchange.player.hp, 8)
   assert.equal(exchange.ai.hp, 9)
   assert.equal(exchange.player.energy, 0)
-  assert.equal(exchange.ai.energy, 0)
+  assert.equal(exchange.ai.energy, 1)
   assert.equal(event(exchange, 'pay').player.gained, 0)
   assert.equal(event(exchange, 'pay').ai.gained, 0)
   assert.equal(event(exchange, 'reflect').toPlayer, 0)
   assert.equal(event(exchange, 'reflect').toAi, 0)
-  assert.equal(exchange.player.sealedCardNextTurn, 'C03')
-  assert.equal(exchange.ai.guaranteedCardNextTurn, 'C03')
+  assert.equal(event(exchange, 'reflect').aiBackstab.hit, false)
   const log = formatExchangeLog(2, 'H02', 'H03', exchange).join('\n')
   assert.match(log, /你只使用【聖光祝禱】/)
-  assert.match(log, /對手只使用【暗影竊取】/)
+  assert.match(log, /對手只使用【暗影背刺】/)
 })
 
 test('只使用技能不加能量；同一回合改搭發呆仍會 +1', () => {
@@ -733,9 +787,9 @@ test('只使用技能不開放給狂戰士、被動角色、盲局或能量不�
 
   const thief = duel({ player: { heroId: 'H03', energy: 2, hand: ['C01', 'C02', 'C03', 'C04'] } })
   assert.equal(validateAction(thief, 'player', { cardId: null, skill: true, targetId: null }).code, 'NEED_TARGET')
-  assert.equal(validateAction(thief, 'player', { cardId: null, skill: true, targetId: 'C05' }).code, 'BAD_TARGET')
+  assert.equal(validateAction(thief, 'player', { cardId: null, skill: true, targetId: 'C09' }).code, 'BAD_TARGET')
   const aimed = listLegalActions(thief, 'player').filter((action) => !action.cardId)
-  assert.deepEqual(aimed.map((action) => action.targetId), ['C01', 'C02', 'C03', 'C04'])
+  assert.deepEqual(aimed.map((action) => action.targetId), ['C01', 'C02', 'C03', 'C04', 'C05'])
 })
 
 test('只使用技能沒有攻擊力，荊棘力場不會反傷', () => {

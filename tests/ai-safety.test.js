@@ -41,9 +41,16 @@ test('只使用技能的預演與規則引擎一致，且不讀對手手牌', ()
   assert.equal(preview.oppHp, exchange.ai.hp)
   assert.equal(preview.myEn, exchange.player.energy)
   assert.equal(preview.oppEn, exchange.ai.energy)
-  assert.equal(preview.mySeal, 'C02')
+  assert.equal(preview.mySeal, null)
   assert.equal(preview.myEn, 0)
-  assert.equal(preview.oppEn, 0)
+  assert.equal(preview.oppEn, 1)
+  const heavy = { cardId: 'C02', skill: false, targetId: null }
+  const stab = resolveExchange(state, heavy, aiAction)
+  const stabPreview = exchangePreview('H02', 'H03', 6, 3, 8, 2, heavy, aiAction, 2)
+  assert.equal(stabPreview.myHp, stab.player.hp)
+  assert.equal(stabPreview.oppHp, stab.ai.hp)
+  assert.equal(stabPreview.oppEn, stab.ai.energy)
+  assert.equal(stab.player.hp, 4)
   let handReads = 0
   state.player = new Proxy(state.player, {
     get(target, prop, receiver) {
@@ -129,6 +136,42 @@ test('換掉對手手牌不會改變電腦這一步', () => {
     ai: { heroId: 'H02', hp: 5, energy: 7, hand: ['C03', 'C04', 'C05', 'C01'] },
   })
   assert.deepEqual(chooseAiAction(left, () => 0), chooseAiAction(right, () => 0))
+})
+
+test('影賊猜牌不偷看對手手牌，換牌也不改變猜測', () => {
+  const thief = (hand) => makeState({
+    turn: 2,
+    isRevealed: true,
+    player: {
+      heroId: 'H03',
+      hp: 8,
+      energy: 6,
+      hand: ['C01', 'C02', 'C03', 'C05'],
+      skillReadyTurn: 2,
+    },
+    ai: {
+      heroId: 'H02',
+      hp: 8,
+      energy: 4,
+      hand,
+      skillReadyTurn: 2,
+    },
+  })
+  const left = thief(['C02', 'C02', 'C02', 'C02'])
+  const right = thief(['C01', 'C03', 'C04', 'C05'])
+  let reads = 0
+  left.ai = new Proxy(left.ai, {
+    get(target, prop, receiver) {
+      if (prop === 'hand') reads += 1
+      return Reflect.get(target, prop, receiver)
+    },
+  })
+  const a = chooseAction(left, 'player', () => 0.2)
+  const b = chooseAction(right, 'player', () => 0.2)
+  assert.deepEqual(a, b)
+  assert.equal(reads, 0)
+  assert.equal(validateAction(left, 'player', a).ok, true)
+  if (a.skill) assert.notEqual(a.targetId, 'RANDOM')
 })
 
 test('單次決策低於 15 毫秒', () => {

@@ -310,23 +310,24 @@ test('skills still sound when the card is not the hit, including passive turns',
     act('C05', true, 'C01'),
     act('C03'),
   )
-  assert.deepEqual(seal.status, ['S25'])
-  assert.equal(seal.status.includes('S26'), false)
+  assert.ok(seal.reflect.includes('S25'))
+  assert.deepEqual(seal.status, [])
 
   const cancel = cues(
     duel({ player: { heroId: 'H03' }, ai: { heroId: 'H03' } }),
     act('C01', true, 'C02'),
     act('C01', true, 'C02'),
   )
-  assert.deepEqual(cancel.status, ['S26'])
-  assert.equal(cancel.status.includes('S25'), false)
+  assert.deepEqual(cancel.reflect, ['S25', 'S25'])
+  assert.deepEqual(cancel.status, [])
 
   const bothSeals = cues(
     duel({ player: { heroId: 'H03' }, ai: { heroId: 'H03' } }),
     act('C01', true, 'C02'),
     act('C01', true, 'C03'),
   )
-  assert.deepEqual(bothSeals.status, ['S25', 'S25'])
+  assert.deepEqual(bothSeals.reflect, ['S25', 'S25'])
+  assert.deepEqual(bothSeals.status, [])
 
   const aura = cues(
     duel({ turn: 3, player: { heroId: 'H05' }, ai: { heroId: 'H01' } }),
@@ -382,7 +383,8 @@ test('只使用技能播技能聲，該方沒有出牌聲', () => {
     act('C03'),
   )
   assert.deepEqual(seal.show, ['S12', 'S16'])
-  assert.deepEqual(seal.status, ['S25'])
+  assert.deepEqual(seal.reflect, ['S25'])
+  assert.deepEqual(seal.status, [])
   assert.equal(seal.show.includes('S14'), false)
 
   const both = cues(
@@ -392,7 +394,8 @@ test('只使用技能播技能聲，該方沒有出牌聲', () => {
   )
   assert.deepEqual(both.show, [])
   assert.deepEqual(both.mods, ['S24'])
-  assert.deepEqual(both.status, ['S25'])
+  assert.deepEqual(both.reflect, ['S25'])
+  assert.deepEqual(both.status, [])
   assert.deepEqual(both.damage, [])
 
   const cancel = cues(
@@ -401,7 +404,8 @@ test('只使用技能播技能聲，該方沒有出牌聲', () => {
     only('C01'),
   )
   assert.deepEqual(cancel.show, [])
-  assert.deepEqual(cancel.status, ['S26'])
+  assert.deepEqual(cancel.reflect, ['S25', 'S25'])
+  assert.deepEqual(cancel.status, [])
 
   const noReflect = cues(
     duel({ turn: 3, player: { heroId: 'H05' }, ai: { heroId: 'H02', hp: 6, energy: 3 } }),

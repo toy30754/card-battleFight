@@ -1,14 +1,30 @@
 /**
  * 同時出牌的均衡電腦。
  * 只讀公開資訊：自己的手牌與角色、雙方血量／能量／冷卻／被動倒數、
- * 第 2 回合起已揭露的對手角色、影賊封印與必抽、以及已經打出的公開牌史。
- * 不讀對手當前手牌、不讀第 1 回合尚未揭露的角色、也不讀本回合尚未結算的出牌。
+ * 第 2 回合起已揭露的對手角色、能量能負擔的牌、角色傾向，以及已經打出的公開牌史。
+ * 影賊的暗影背刺只依這些公開資訊猜牌。不讀對手當前手牌、不讀第 1 回合尚未揭露的角色、也不讀本回合尚未結算的出牌。
  *
  * 每一手都用與規則相同的六步結算做精確模擬，組成收益矩陣後跑後悔值配對，
  * 得到接近納許的混合策略；再依公開牌史把對手先驗稍微傾斜，但大部分權重留在均衡上。
  */
 
-import { CARDS, HEROES } from './data.js'
+import { BACKSTAB_DAMAGE, BACKSTAB_ENERGY, CARDS, GUESS_IDS, HEROES } from './data.js'
+
+/**
+ * 影賊【暗影背刺】的猜牌方式：
+ * informed（預設）：每個猜測都進收益矩陣，依公開的對手模型（可負擔的牌、角色傾向、公開牌史）求解，不偷看對手手牌與本回合出牌。
+ * random：要不要施放仍由矩陣以「1/5 猜中」的期望值決定，施放時再從 5 張牌均勻抽一張來猜。
+ */
+let THIEF_GUESS = 'informed'
+export function setThiefGuessMode(mode) {
+  if (mode !== 'informed' && mode !== 'random') throw new Error(`未知的影賊猜牌方式：${mode}`)
+  THIEF_GUESS = mode
+}
+export function getThiefGuessMode() {
+  return THIEF_GUESS
+}
+/** 對手模型與隨機猜牌用的標記：猜哪張還沒決定，以 1/5 猜中計算期望值。 */
+export const RANDOM_GUESS = 'RANDOM'
 import { allowsSkillOnly, listLegalActions } from './engine.js'
 
 const BASE = { C01: 52, C02: 48, C03: 40, C04: 50, C05: 36 }
@@ -162,14 +178,16 @@ export function exchangePreview(myHeroId, oppHeroId, myHp, myEn, oppHp, oppEn, m
   if (myHeroId === 'H05' && passive && oppCard.attack > 0 && dmgToMe === 0) oHp -= 1
   if (oppHeroId === 'H05' && passive && myCard.attack > 0 && dmgToOpp === 0) mHp -= 1
 
-  let mySeal = null
-  let oppSeal = null
-  if (mySkill && myHeroId === 'H03') oppSeal = myAction.targetId
-  if (oppSkill && oppHeroId === 'H03') mySeal = oppAction.targetId
-  if (mySeal && oppSeal && mySeal === oppSeal) {
-    mySeal = null
-    oppSeal = null
+  if (mySkill && myHeroId === 'H03' && oppCard.id && oppCard.id === myAction.targetId) {
+    oHp -= BACKSTAB_DAMAGE
+    mEn = Math.min(10, mEn + BACKSTAB_ENERGY)
   }
+  if (oppSkill && oppHeroId === 'H03' && myCard.id && myCard.id === oppAction.targetId) {
+    mHp -= BACKSTAB_DAMAGE
+    oEn = Math.min(10, oEn + BACKSTAB_ENERGY)
+  }
+  const mySeal = null
+  const oppSeal = null
   return { myHp: mHp, oppHp: oHp, myEn: mEn, oppEn: oEn, mySeal, oppSeal }
 }
 
@@ -318,11 +336,8 @@ function opponentActions(model, turn, tilt) {
     weights.push(plain)
     if (!canDeclare(model.heroId, model.hp, model.energy, card, turn, model.skillReadyTurn)) continue
     if (model.heroId === 'H03') {
-      const targets = ['C01', 'C02', 'C03', 'C04']
-      for (let t = 0; t < targets.length; t += 1) {
-        actions.push({ cardId, skill: true, targetId: targets[t] })
-        weights.push(plain * 0.55)
-      }
+      actions.push({ cardId, skill: true, targetId: RANDOM_GUESS })
+      weights.push(plain * 0.6)
     } else {
       let skillW = 0.45
       if (model.heroId === 'H01') skillW = model.hp > 4 ? 0.7 : 0.2
@@ -335,15 +350,8 @@ function opponentActions(model, turn, tilt) {
     const hero = HEROES[model.heroId]
     const tight = model.energy < hero.energyCost + 1
     if (hero.id === 'H03') {
-      const base = tight ? 0.34 : 0.1
-      const targets = ['C01', 'C02', 'C03', 'C04']
-      for (let t = 0; t < targets.length; t += 1) {
-        let weight = base
-        if (targets[t] === 'C02' && model.hp <= 5) weight += 0.2
-        if (targets[t] === 'C03') weight += 0.08
-        actions.push({ cardId: null, skill: true, targetId: targets[t] })
-        weights.push(weight)
-      }
+      actions.push({ cardId: null, skill: true, targetId: RANDOM_GUESS })
+      weights.push(tight ? 0.4 : 0.12)
     } else {
       let weight = tight ? 0.45 : 0.12
       if (hero.id === 'H02') {
@@ -426,9 +434,32 @@ function softmaxBlend(values, n, temp) {
   for (let i = 0; i < n; i += 1) ROW_V[i] /= sum
 }
 
+/** 猜牌還沒決定（RANDOM）時，把猜中與猜錯以 1/5、4/5 加權。 */
+function guessBranches(action, targetCard) {
+  if (!action.skill || action.targetId !== RANDOM_GUESS) return [[action, 1]]
+  const miss = { ...action, targetId: targetCard === GUESS_IDS[0] ? GUESS_IDS[1] : GUESS_IDS[0] }
+  if (!targetCard) return [[miss, 1]]
+  const p = 1 / GUESS_IDS.length
+  return [[{ ...action, targetId: targetCard }, p], [miss, 1 - p]]
+}
+
+function expectedCell(cell, myAction, oppAction) {
+  if (myAction.targetId !== RANDOM_GUESS && oppAction.targetId !== RANDOM_GUESS) return cell(myAction, oppAction)
+  let total = 0
+  for (const [m, pm] of guessBranches(myAction, oppAction.cardId)) {
+    for (const [o, po] of guessBranches(oppAction, myAction.cardId)) total += pm * po * cell(m, o)
+  }
+  return total
+}
+
 function analyze(state, side) {
   const self = state[side]
-  const mine = listLegalActions(state, side)
+  let mine = listLegalActions(state, side)
+  if (self.heroId === 'H03' && THIEF_GUESS === 'random') {
+    mine = mine
+      .filter((action) => !action.skill || action.targetId === GUESS_IDS[0])
+      .map((action) => (action.skill ? { ...action, targetId: RANDOM_GUESS } : action))
+  }
   if (!mine.length) {
     return {
       actions: [{ cardId: self.hand[0] || 'C05', skill: false, targetId: null }],
@@ -451,28 +482,28 @@ function analyze(state, side) {
   const oppSkillReady = model.heroId === 'H01' && state.turn >= 2 && model.skillReadyTurn <= state.turn && model.hp > 1
   for (let i = 0; i < rowN; i += 1) {
     for (let j = 0; j < colN; j += 1) {
-      const preview = exchangePreview(
+      const cell = (myAction, oppAction) => valueOf(
+        exchangePreview(
+          self.heroId,
+          model.heroId,
+          self.hp,
+          self.energy,
+          model.hp,
+          model.energy,
+          myAction,
+          oppAction,
+          state.turn,
+        ),
         self.heroId,
         model.heroId,
-        self.hp,
-        self.energy,
-        model.hp,
-        model.energy,
-        mine[i],
-        opp.actions[j],
-        state.turn,
-      )
-      let score = valueOf(
-        preview,
-        self.heroId,
-        model.heroId,
-        mine[i],
+        myAction,
         state.turn,
         self.hp,
         self.skillReadyTurn,
         oppEnergyForBurst,
         oppSkillReady,
       )
+      let score = expectedCell(cell, mine[i], opp.actions[j])
       const acted = mine[i].cardId ? CARDS[mine[i].cardId] : null
       if (oppEnergyForBurst >= 3 && self.hp <= 5 && mine[i].cardId === 'C03') score += WEIGHTS.antiBurst
       if (oppEnergyForBurst < 3 && mine[i].cardId === 'C03') score -= WEIGHTS.guardWaste
@@ -635,7 +666,11 @@ export function scoreAction(state, action) {
 
 export function chooseAction(state, side, rng = Math.random) {
   const solved = analyze(state, side)
-  return sampleMix(solved.actions, solved.probabilities, rng)
+  const picked = sampleMix(solved.actions, solved.probabilities, rng)
+  if (picked.targetId === RANDOM_GUESS) {
+    return { ...picked, targetId: GUESS_IDS[Math.floor(rng() * GUESS_IDS.length)] }
+  }
+  return picked
 }
 
 export function chooseAiAction(state, rng = Math.random) {
