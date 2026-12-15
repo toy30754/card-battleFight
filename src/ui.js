@@ -3,6 +3,7 @@ import {
   adjustedCost,
   allowsSkillOnly,
   applyActions,
+  beginTurn,
   cooldownRemaining,
   createMatch,
   isPassiveTurn,
@@ -10,21 +11,54 @@ import {
   passiveCountdown,
   pickOpponentId,
   reconcileIntent,
+  resolveExchange,
   skillAvailability,
   validateAction,
 } from './engine.js'
 import { chooseAiAction } from './ai.js'
 import { ART, HERO_RIM } from './art.js'
-import { clockIcon, skillGlyph, speakerIcon } from './icons.js'
+import { clockIcon, gearIcon, skillGlyph, speakerIcon } from './icons.js'
+import {
+  DEFAULT_PRESET_ID,
+  SUDDEN_DRAW_TEXT,
+  SUDDEN_RESULT_TEXT,
+  TIME_UP_RESULT_TEXT,
+  TIMER_PRESETS,
+  beginSuddenDeath,
+  createClock,
+  formatClock,
+  matchUrgent,
+  presetById,
+  resetTurnClock,
+  selectionPaused,
+  settingsTimingNote,
+  suddenDeathStep,
+  tickClock,
+  timeUpDecision,
+  timeoutAction,
+  turnUrgent,
+} from './timers.js'
 import { createAudio } from './audio.js'
 import { musicForView, resolutionCues, turnStartCues, uiCue } from './audio-cues.js'
 import { readScrollAnchors, writeScrollAnchors } from './scroll-anchor.js'
 import { rulesModalHtml } from './rules-view.js'
 import { skillPopupHtml } from './skill-popup.js'
 
-const FAST = new URLSearchParams(location.search).has('instant')
+const QUERY = new URLSearchParams(location.search)
+const FAST = QUERY.has('instant')
 const STEP_MS = FAST ? 20 : 560
 const REVEAL_MS = FAST ? 30 : 1600
+const TIE_HARNESS = QUERY.get('tie') === '1'
+
+function parseClockQuery(value) {
+  if (!value) return null
+  const [turn, total] = String(value).split(',').map((part) => Number(part))
+  if (!Number.isFinite(turn) || !Number.isFinite(total) || turn <= 0 || total <= 0) return null
+  return { turnSeconds: turn, matchSeconds: total }
+}
+
+// ?clock=回合秒,總秒 與 ?tie=1 只用來把計時縮短以便驗證，不會出現在畫面上。
+const CLOCK_OVERRIDE = parseClockQuery(QUERY.get('clock'))
 
 const OUTCOME_COPY = {
   victory: { title: '勝利', text: '對手血量歸零。這一局是你的。' },
@@ -83,12 +117,19 @@ export function mount(root) {
   let presentation = null
   let rulesOpen = false
   let rulesJump = ''
+  let settingsOpen = false
   let logOpen = false
   let pickerOpen = false
   let skillInfo = null
   let climax = false
   let token = 0
   let timer = 0
+  let chosenPresetId = DEFAULT_PRESET_ID
+  let activePresetId = null
+  let clock = null
+  let endReason = null
+  let clockLoop = 0
+  let clockStamp = 0
 
   function playCue(action, detail, opts) {
     const id = uiCue(action, detail)
@@ -112,6 +153,13 @@ export function mount(root) {
       event.preventDefault()
       skillInfo = null
       playCue('close-skill-info')
+      render()
+      return
+    }
+    if (event.key === 'Escape' && settingsOpen) {
+      event.preventDefault()
+      settingsOpen = false
+      playCue('close-settings')
       render()
       return
     }
@@ -182,8 +230,31 @@ export function mount(root) {
     }
     if (action === 'rules') {
       rulesOpen = true
+      settingsOpen = false
       skillInfo = null
       playCue('rules')
+      render()
+      return
+    }
+    if (action === 'settings') {
+      settingsOpen = !settingsOpen
+      if (settingsOpen) {
+        rulesOpen = false
+        logOpen = false
+        skillInfo = null
+      }
+      playCue(settingsOpen ? 'settings' : 'close-settings')
+      render()
+      return
+    }
+    if (action === 'close-settings') {
+      settingsOpen = false
+      playCue('close-settings')
+      render()
+      return
+    }
+    if (action === 'preset') {
+      if (TIMER_PRESETS.some((item) => item.id === data.preset)) chosenPresetId = data.preset
       render()
       return
     }
@@ -236,10 +307,14 @@ export function mount(root) {
       climax = false
       screen = 'select'
       match = null
+      clock = null
+      activePresetId = null
+      endReason = null
       intent = { cardId: null, skill: false, targetId: null }
       notice = ''
       pickerOpen = false
       skillInfo = null
+      logOpen = false
       followMusic({ screen: 'select', climax: false })
       render()
       return
@@ -250,6 +325,7 @@ export function mount(root) {
     }
     if (action === 'log') {
       logOpen = !logOpen
+      if (logOpen) settingsOpen = false
       playCue('log')
       render()
       return
@@ -337,6 +413,93 @@ export function mount(root) {
     render()
   }
 
+  function armMatchClock() {
+    const preset = presetById(chosenPresetId)
+    activePresetId = preset.id
+    clock = createClock(preset)
+    if (CLOCK_OVERRIDE) {
+      const turnLimitMs = CLOCK_OVERRIDE.turnSeconds * 1000
+      const matchLimitMs = CLOCK_OVERRIDE.matchSeconds * 1000
+      clock = {
+        ...clock,
+        turnLimitMs,
+        matchLimitMs,
+        turnRemainingMs: turnLimitMs,
+        matchRemainingMs: matchLimitMs,
+      }
+    }
+    endReason = null
+  }
+
+  function clockModalOpen() {
+    return rulesOpen || settingsOpen || logOpen || pickerOpen || Boolean(skillInfo)
+  }
+
+  function pumpClock(elapsed) {
+    if (!clock || screen !== 'battle' || !match) return
+    const paused = selectionPaused({
+      phase: match.phase,
+      presenting: Boolean(presentation),
+      modalOpen: clockModalOpen(),
+    })
+    if (paused) return
+    const prevTurn = clock.turnRemainingMs
+    const prevMatch = clock.matchRemainingMs
+    const result = tickClock(clock, elapsed)
+    clock = result.clock
+    if (result.matchExpired) {
+      onMatchTimeUp()
+      return
+    }
+    if (result.turnExpired) {
+      onTurnTimeUp()
+      return
+    }
+    const turnWarn = prevTurn > 5000 && clock.turnRemainingMs <= 5000
+    const matchWarn = prevMatch > 30000 && clock.matchRemainingMs <= 30000 && !clock.suddenDeath
+    if (turnWarn || matchWarn) playCue('error')
+    paintClocks()
+  }
+
+  function paintClocks() {
+    if (!clock) return
+    const turnEl = root.querySelector('[data-testid="turn-clock"]')
+    if (turnEl) {
+      const label = formatClock(clock.turnRemainingMs)
+      const urgent = turnUrgent(clock.turnRemainingMs)
+      if (turnEl.dataset.value !== label || turnEl.classList.contains('urgent') !== urgent) {
+        turnEl.dataset.value = label
+        turnEl.textContent = `回合 ${label}`
+        turnEl.classList.toggle('urgent', urgent)
+        turnEl.setAttribute('aria-label', `本回合剩餘 ${label}`)
+      }
+    }
+    const matchEl = root.querySelector('[data-testid="match-clock"]')
+    if (!matchEl) return
+    const sudden = Boolean(clock.suddenDeath)
+    const label = sudden ? '驟死' : formatClock(clock.matchRemainingMs)
+    const urgent = !sudden && matchUrgent(clock.matchRemainingMs)
+    const value = `${label}:${urgent ? 1 : 0}`
+    if (matchEl.dataset.value === value) return
+    matchEl.dataset.value = value
+    matchEl.classList.toggle('urgent', urgent)
+    matchEl.classList.toggle('sudden', sudden)
+    const text = matchEl.querySelector('b')
+    if (text) text.textContent = label
+    matchEl.setAttribute('aria-label', sudden ? '驟死' : `總時間剩餘 ${label}`)
+  }
+
+  function startClockLoop() {
+    if (clockLoop) return
+    clockStamp = performance.now()
+    clockLoop = setInterval(() => {
+      const now = performance.now()
+      const elapsed = now - clockStamp
+      clockStamp = now
+      pumpClock(elapsed)
+    }, 100)
+  }
+
   function startMatch(playerHeroId, aiHeroId) {
     stopPresentation()
     climax = false
@@ -346,8 +509,10 @@ export function mount(root) {
     notice = ''
     pickerOpen = false
     rulesOpen = false
+    settingsOpen = false
     skillInfo = null
     presentation = null
+    armMatchClock()
     followMusic({
       screen: 'battle',
       turn: match.turn,
@@ -360,7 +525,7 @@ export function mount(root) {
     render()
   }
 
-  function lockIn() {
+  function lockIn({ auto = false } = {}) {
     const next = reconcileIntent(match, 'player', intent)
     intent = { cardId: next.cardId, skill: next.skill, targetId: next.targetId }
     const action = { cardId: intent.cardId || null, skill: Boolean(intent.skill), targetId: intent.targetId }
@@ -373,7 +538,7 @@ export function mount(root) {
     const check = validateAction(match, 'player', action)
     if (!check.ok) {
       notice = check.message
-      playCue('confirm', { rejected: true })
+      playCue(auto ? 'error' : 'confirm', { rejected: true })
       render()
       return
     }
@@ -385,11 +550,88 @@ export function mount(root) {
       aiEnergy: match.ai.energy,
     }
     const aiAction = chooseAiAction(match, Math.random)
-    const result = applyActions(match, action, aiAction, Math.random)
-    playCue('confirm')
+    let advance = true
+    if (clock?.suddenDeath) {
+      const preview = resolveExchange(match, action, aiAction)
+      const step = suddenDeathStep(preview.player.hp, preview.ai.hp)
+      if (!step.continue && !preview.outcome) advance = false
+    }
+    const result = applyActions(match, action, aiAction, Math.random, { advance })
+    if (!advance) {
+      match.phase = 'gameover'
+      match.outcome = suddenDeathStep(match.player.hp, match.ai.hp).outcome
+      match.turnNotice = ''
+      endReason = 'sudden'
+    } else if (clock?.suddenDeath && match.phase === 'gameover') {
+      endReason = 'sudden'
+    }
+    playCue(auto ? 'error' : 'confirm')
     notice = ''
     pickerOpen = false
     startPresentation(before, result)
+  }
+
+  function onTurnTimeUp() {
+    if (!canChoose()) return
+    const action = timeoutAction(match, 'player', Math.random)
+    if (!action) {
+      notice = '時間到，沒有可自動打出的牌'
+      render()
+      return
+    }
+    intent = { cardId: action.cardId, skill: false, targetId: null }
+    match.log.push(`時間到，自動打出「${CARDS[action.cardId].name}」，未發動技能。`)
+    lockIn({ auto: true })
+  }
+
+  function onMatchTimeUp() {
+    const decision = timeUpDecision(match.player.hp, match.ai.hp)
+    if (decision.suddenDeath) {
+      enterSuddenDeath()
+      return
+    }
+    match.log.push(`時間到。你 ${match.player.hp} 血，對手 ${match.ai.hp} 血。${TIME_UP_RESULT_TEXT}。`)
+    conclude(decision.outcome, 'time')
+  }
+
+  function enterSuddenDeath() {
+    const hp = match.player.hp
+    match.log.push(`時間到，雙方皆為 ${hp} 血，本回合不打，進入驟死。`)
+    if (!match.isRevealed) {
+      match.isRevealed = true
+      match.log.push('驟死前揭露雙方身分。')
+    }
+    match.player.hand = []
+    match.ai.hand = []
+    match.turn += 1
+    beginTurn(match, Math.random)
+    clock = beginSuddenDeath(clock)
+    intent = { cardId: null, skill: false, targetId: null }
+    notice = '驟死加賽'
+    pickerOpen = false
+    skillInfo = null
+    audio.playSequence(turnStartCues(match))
+    render()
+  }
+
+  function conclude(outcome, reason) {
+    match.phase = 'gameover'
+    match.outcome = outcome
+    match.turnNotice = ''
+    endReason = reason
+    intent = { cardId: null, skill: false, targetId: null }
+    notice = ''
+    pickerOpen = false
+    skillInfo = null
+    followMusic({
+      screen: 'battle',
+      turn: match.turn,
+      playerHp: match.player.hp,
+      aiHp: match.ai.hp,
+      presenting: false,
+      outcome,
+    })
+    render()
   }
 
   function startPresentation(before, result) {
@@ -490,10 +732,31 @@ export function mount(root) {
     if (!presentation) return
     token += 1
     clearTimeout(timer)
-    const ended = match?.phase === 'gameover'
     presentation = null
     intent = { cardId: null, skill: false, targetId: null }
-    notice = ended ? '' : (match?.turnNotice || '')
+    if (match && clock?.suddenDeath && match.phase !== 'gameover') {
+      const step = suddenDeathStep(match.player.hp, match.ai.hp)
+      if (!step.continue) {
+        match.phase = 'gameover'
+        match.outcome = step.outcome
+        match.turnNotice = ''
+        endReason = 'sudden'
+        notice = ''
+      } else {
+        clock = resetTurnClock(clock)
+        notice = '血量仍相同，驟死繼續。'
+        match.log.push('驟死未分勝負，繼續加賽。')
+      }
+    } else if (match?.phase === 'gameover' && clock?.suddenDeath) {
+      endReason = 'sudden'
+      notice = ''
+    } else if (match?.phase === 'action' && clock) {
+      clock = resetTurnClock(clock)
+      notice = match.turnNotice || ''
+    } else {
+      notice = ''
+    }
+    const ended = match?.phase === 'gameover'
     if (match) {
       if (!ended) audio.playSequence(turnStartCues(match))
       followMusic({
@@ -541,15 +804,19 @@ export function mount(root) {
       <div class="phone">
         <div class="safe-top"></div>
         <header class="nav">
-          <button class="icon-btn" type="button" data-action="log" data-testid="log-toggle" aria-label="戰況紀錄" ${battle ? '' : 'disabled'}>${clockIcon()}</button>
-          <div class="turn-label" data-testid="turn-label">${battle ? turnLabel() : '選角'}</div>
+          <button class="icon-btn" type="button" data-action="settings" data-testid="settings-toggle" aria-label="設定" aria-expanded="${settingsOpen ? 'true' : 'false'}">${gearIcon()}</button>
+          <div class="nav-center">
+            <div class="turn-label" data-testid="turn-label">${battle ? turnLabel() : '選角'}</div>
+            ${battle && clock ? matchClockHtml() : ''}
+          </div>
           <div class="nav-right">
             <button class="icon-btn" type="button" data-action="mute" data-testid="mute" aria-pressed="${audio.muted}" aria-label="${audio.muted ? '開啟音效' : '關閉音效'}">${speakerIcon(audio.muted)}</button>
-            <button class="icon-btn" type="button" data-action="rules" data-testid="rules" aria-label="規則">規</button>
+            <button class="icon-btn rules-btn" type="button" data-action="rules" data-testid="rules" aria-label="規則">規則</button>
           </div>
         </header>
         <main class="phone-body">${body}</main>
         ${rulesOpen ? rulesModalHtml() : ''}
+        ${settingsOpen ? settingsModal() : ''}
         ${pickerOpen ? sealModal() : ''}
         ${logOpen ? logDrawer() : ''}
         ${skillPopup()}
@@ -614,8 +881,9 @@ export function mount(root) {
     const step = presentation?.mode === 'steps' ? presentation.steps[presentation.index] : null
     const fx = step?.fx || ''
     return `
-      <section class="battle${busy ? ' is-busy' : ''}">
+      <section class="battle${busy ? ' is-busy' : ''}${clock?.suddenDeath ? ' is-sudden' : ''}">
         ${opponentPanel(shown, floaters, blindHero)}
+        ${clock?.suddenDeath && match.phase !== 'gameover' ? suddenBanner() : ''}
         <section class="arena ${fx}" style="background-image:url('${ART.bg}')" aria-live="polite">
           ${arenaSlots(blindHero)}
           <div class="pops">${arenaPops(floaters, step)}</div>
@@ -628,6 +896,24 @@ export function mount(root) {
       ${presentation?.mode === 'reveal' ? revealOverlay() : ''}
       ${!presentation && match.phase === 'gameover' ? resultOverlay() : ''}
     `
+  }
+
+  function matchClockHtml() {
+    const sudden = Boolean(clock.suddenDeath)
+    const label = sudden ? '驟死' : formatClock(clock.matchRemainingMs)
+    const urgent = !sudden && matchUrgent(clock.matchRemainingMs)
+    return `<div class="match-clock${urgent ? ' urgent' : ''}${sudden ? ' sudden' : ''}" data-testid="match-clock" data-value="${label}:${urgent ? 1 : 0}" aria-label="${sudden ? '驟死' : `總時間剩餘 ${label}`}">${clockIcon()}<b>${label}</b></div>`
+  }
+
+  function turnClockHtml() {
+    if (!clock || match.phase !== 'action' || presentation) return ''
+    const label = formatClock(clock.turnRemainingMs)
+    const urgent = turnUrgent(clock.turnRemainingMs)
+    return `<div class="turn-clock${urgent ? ' urgent' : ''}" data-testid="turn-clock" data-value="${label}" aria-live="polite" aria-label="本回合剩餘 ${label}">回合 ${label}</div>`
+  }
+
+  function suddenBanner() {
+    return `<div class="sudden-banner" data-testid="sudden-banner" role="status"><b>驟死</b><span>血量相同，打到分出勝負</span></div>`
   }
 
   function turnLabel() {
@@ -744,7 +1030,7 @@ export function mount(root) {
         </div>
         <div class="you-actions">
           ${skillControl(busy)}
-          ${busy ? '<button class="gold" type="button" data-action="skip" data-testid="skip">略過演出</button>' : (match.phase === 'gameover' ? '' : confirmButton())}
+          ${busy ? '<button class="gold" type="button" data-action="skip" data-testid="skip">略過演出</button>' : (match.phase === 'gameover' ? '' : `${turnClockHtml()}${confirmButton()}`)}
         </div>
       </section>
     `
@@ -834,15 +1120,33 @@ export function mount(root) {
     return `<div class="reveal-side" style="--rim:${HERO_RIM[hero.id]}">${portrait(ART.heroes[hero.id], HERO_RIM[hero.id], hero.name)}<div class="role">${esc(who)}</div><h3>${esc(hero.name)}</h3><p class="quote">${esc(hero.quote)}</p></div>`
   }
 
+  function resultLead() {
+    if (endReason === 'time') return TIME_UP_RESULT_TEXT
+    if (endReason === 'sudden') return match.outcome === 'draw' ? SUDDEN_DRAW_TEXT : SUDDEN_RESULT_TEXT
+    return OUTCOME_COPY[match.outcome].text
+  }
+
+  function resultExtra() {
+    const hpLine = `你 ${Math.max(0, match.player.hp)} 血 · 對手 ${Math.max(0, match.ai.hp)} 血`
+    if (endReason === 'time') return hpLine
+    if (endReason === 'sudden') {
+      const ko = match.player.hp <= 0 || match.ai.hp <= 0
+      return ko ? OUTCOME_COPY[match.outcome].text : hpLine
+    }
+    return ''
+  }
+
   function resultOverlay() {
     const copy = OUTCOME_COPY[match.outcome]
     const ai = HEROES[match.ai.heroId]
     const hiddenNote = match.turn === 1 && !match.isRevealed ? '這局在盲局中分出勝負，身分於結算後公開。' : ''
+    const extra = resultExtra()
     return `
       <div class="overlay" data-testid="result">
         <div class="result-panel" role="dialog" aria-modal="true">
           <h2 class="${esc(match.outcome)}" data-testid="result-title">${esc(copy.title)}</h2>
-          <p class="reaction">${esc(copy.text)}</p>
+          <p class="reaction"${endReason ? ' data-testid="result-reason"' : ''}>${esc(resultLead())}</p>
+          ${extra ? `<p class="banner-lines">${esc(extra)}</p>` : ''}
           <div class="reveal-grid">
             ${revealSide(HEROES[match.player.heroId], '你')}
             <div class="vs">對</div>
@@ -852,6 +1156,35 @@ export function mount(root) {
           <div class="center-actions">
             <button class="gold" type="button" data-action="again" data-testid="again">再來一局</button>
             <button class="solid" type="button" data-action="reselect">重新選角</button>
+          </div>
+        </div>
+      </div>
+    `
+  }
+
+  function settingsModal() {
+    const inMatch = screen === 'battle' && Boolean(match)
+    const active = presetById(activePresetId || chosenPresetId)
+    const note = settingsTimingNote({
+      inMatch,
+      chosenId: chosenPresetId,
+      activeId: activePresetId,
+      activeLabel: active.label,
+    })
+    const options = TIMER_PRESETS.map((preset) => {
+      const on = preset.id === chosenPresetId
+      return `<button class="preset-option${on ? ' selected' : ''}" type="button" role="radio" aria-checked="${on}" data-action="preset" data-preset="${preset.id}" data-testid="preset-${preset.id}"><span class="radio" aria-hidden="true"></span><span>${esc(preset.label)}${preset.id === DEFAULT_PRESET_ID ? '<em>預設</em>' : ''}</span></button>`
+    }).join('')
+    return `
+      <div class="overlay" data-testid="settings-modal">
+        <div class="sheet settings-sheet" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+          <h2 id="settings-title">設定</h2>
+          <div class="preset-stack" role="radiogroup" aria-label="對局計時">${options}</div>
+          <p class="settings-note" data-testid="settings-note">${esc(note)}</p>
+          <button class="solid settings-mute" type="button" data-action="mute" data-testid="settings-mute" aria-pressed="${audio.muted}">${audio.muted ? '音效：關' : '音效：開'}</button>
+          <div class="sheet-actions">
+            ${inMatch ? '<button class="solid" type="button" data-action="log" data-testid="log-toggle">戰況紀錄</button>' : ''}
+            <button class="gold" type="button" data-action="close-settings" data-testid="settings-close">關閉</button>
           </div>
         </div>
       </div>
@@ -1035,8 +1368,11 @@ export function mount(root) {
       log: ['第 2 回合。能量恰好只夠技能時，可以只使用技能。'],
     })
     screen = 'battle'
+    if (TIE_HARNESS) match.ai.hp = match.player.hp
+    armMatchClock()
   }
 
+  startClockLoop()
   render()
 }
 

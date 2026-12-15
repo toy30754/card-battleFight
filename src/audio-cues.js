@@ -101,6 +101,8 @@ const PANEL_ACTIONS = new Set([
   'rules',
   'close-rules',
   'rules-jump',
+  'settings',
+  'close-settings',
   'log',
   'skip',
   'open-seal',

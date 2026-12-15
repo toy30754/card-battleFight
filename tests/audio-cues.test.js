@@ -141,7 +141,7 @@ test('ui actions map to S01–S08 and the blind reveal', () => {
   assert.equal(uiCue('confirm', { rejected: true }), 'S07')
   assert.equal(uiCue('skill', { rejected: true }), 'S07')
   assert.equal(uiCue('error'), 'S07')
-  for (const action of ['rules', 'close-rules', 'rules-jump', 'log', 'skip', 'open-seal', 'close-seal', 'hero-info', 'close-skill-info']) {
+  for (const action of ['rules', 'close-rules', 'rules-jump', 'settings', 'close-settings', 'log', 'skip', 'open-seal', 'close-seal', 'hero-info', 'close-skill-info']) {
     assert.equal(uiCue(action), 'S08', action)
   }
   assert.equal(uiCue('reveal'), 'S13')
