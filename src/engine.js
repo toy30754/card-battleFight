@@ -5,8 +5,8 @@
  * ① 消耗與回能（先套用時空法師減費）
  * ② 戰前回復與數值修正
  * ③ 攻防傷害、雙方同步扣血
- * ④ 荊棘反傷
- * ⑤ 影賊狀態預約與冷卻啟動
+ * ④ 荊棘反傷、影賊暗影背刺（猜中：2 點穿透傷害、回 1 能量）
+ * ⑤ 狀態預約與冷卻啟動
  * ⑥ 勝負檢查
  *
  * 冷卻：CD N 表示施放後需完整間隔 N 個回合。
@@ -18,6 +18,8 @@
  */
 
 import {
+  BACKSTAB_DAMAGE,
+  BACKSTAB_ENERGY,
   CARDS,
   CARD_LIST,
   HEROES,
@@ -166,8 +168,8 @@ function validateSkillOnly(state, side, action) {
   if (hero.id === 'H02' && self.hp >= self.maxHp) return fail('FULL_HP', '血量已滿')
   if (self.energy < hero.energyCost) return fail('LOW_ENERGY', '能量不足')
   if (hero.id === 'H03') {
-    if (!action.targetId) return fail('NEED_TARGET', '請選擇封印目標')
-    if (!SEALABLE_IDS.includes(action.targetId)) return fail('BAD_TARGET', '不可指定發呆')
+    if (!action.targetId) return fail('NEED_TARGET', '請選擇要猜的牌')
+    if (!SEALABLE_IDS.includes(action.targetId)) return fail('BAD_TARGET', '未知的卡牌')
   }
   return pass()
 }
@@ -197,8 +199,8 @@ export function validateAction(state, side, action) {
   if (hero.id === 'H02' && self.hp >= self.maxHp) return fail('FULL_HP', '血量已滿')
   if (self.energy < cardCost + hero.energyCost) return fail('LOW_ENERGY', '能量不足')
   if (hero.id === 'H03') {
-    if (!action.targetId) return fail('NEED_TARGET', '請選擇封印目標')
-    if (!SEALABLE_IDS.includes(action.targetId)) return fail('BAD_TARGET', '不可指定發呆')
+    if (!action.targetId) return fail('NEED_TARGET', '請選擇要猜的牌')
+    if (!SEALABLE_IDS.includes(action.targetId)) return fail('BAD_TARGET', '未知的卡牌')
   }
   return pass()
 }
@@ -249,7 +251,7 @@ export function reconcileIntent(state, side, intent) {
   if (skill && hero.id === 'H03' && targetId && !SEALABLE_IDS.includes(targetId)) {
     skill = false
     targetId = null
-    notice = '不可指定發呆'
+    notice = '未知的卡牌'
   }
   if (!skill) targetId = null
   return { cardId: intent?.cardId || null, skill, targetId, notice }
@@ -331,7 +333,7 @@ export function beginTurn(state, rng) {
       notices.push(`你被封印：本回合抽不到「${CARDS[sealed].name}」。`)
     }
     if (side === 'player' && guaranteed && guaranteed !== sealed) {
-      notices.push(`暗影竊取生效：你本回合必定持有「${CARDS[guaranteed].name}」。`)
+      notices.push(`你本回合必定持有「${CARDS[guaranteed].name}」。`)
     }
     if (side === 'ai' && sealed) {
       notices.push(`對手被封印：本回合沒有「${CARDS[sealed].name}」。`)
@@ -512,11 +514,30 @@ export function resolveExchange(state, playerAction, aiAction) {
   }
   player.hp -= reflectToPlayer
   ai.hp -= reflectToAi
+
+  // 暗影背刺：與荊棘同在步驟 ④，攻防傷害之後、勝負檢查之前。只技能的對手沒有出牌，必定猜錯。
+  const backstab = (fighter, hero, action, oppCard) => {
+    if (!action.skill || hero.id !== 'H03') return null
+    const hit = Boolean(oppCard) && oppCard.id === action.targetId
+    let gained = 0
+    if (hit) {
+      const before = fighter.energy
+      fighter.energy = Math.min(MAX_ENERGY, fighter.energy + BACKSTAB_ENERGY)
+      gained = fighter.energy - before
+    }
+    return { guess: action.targetId, hit, damage: hit ? BACKSTAB_DAMAGE : 0, gained }
+  }
+  const playerBackstab = backstab(player, pHero, playerAction, aCard)
+  const aiBackstab = backstab(ai, aHero, aiAction, pCard)
+  if (playerBackstab) ai.hp -= playerBackstab.damage
+  if (aiBackstab) player.hp -= aiBackstab.damage
   events.push({
     step: 4,
     type: 'reflect',
     toPlayer: reflectToPlayer,
     toAi: reflectToAi,
+    playerBackstab,
+    aiBackstab,
     playerHp: player.hp,
     aiHp: ai.hp,
   })
@@ -525,14 +546,6 @@ export function resolveExchange(state, playerAction, aiAction) {
   let playerGuarantee = null
   let aiSeal = null
   let aiGuarantee = null
-  if (playerAction.skill && pHero.id === 'H03') {
-    aiSeal = playerAction.targetId
-    playerGuarantee = playerAction.targetId
-  }
-  if (aiAction.skill && aHero.id === 'H03') {
-    playerSeal = aiAction.targetId
-    aiGuarantee = aiAction.targetId
-  }
   const cancelled = Boolean(playerSeal && aiSeal && playerSeal === aiSeal)
   if (cancelled) {
     playerSeal = null
@@ -645,18 +658,17 @@ export function formatExchangeLog(turn, playerHeroId, aiHeroId, exchange) {
     if (reflect.toAi) bits.push('對手受到 1 點荊棘穿透傷害')
     lines.push(`荊棘力場：${bits.join('，')}。`)
   }
-
-  const status = exchange.events.find((event) => event.type === 'status')
-  if (status.cancelled) {
-    lines.push(`鏡像對局：雙方對「${CARDS[exchange.playerAction.targetId].name}」的封印與必抽互相抵銷。`)
-  } else {
-    if (status.playerGuarantee) {
-      lines.push(`暗影竊取：你封印了對手下回合的「${CARDS[status.playerGuarantee].name}」，且你必定抽到該牌。`)
+  const stabLine = (who, target, info) => {
+    if (!info) return
+    const guess = CARDS[info.guess]?.name || info.guess
+    if (info.hit) {
+      const refund = info.gained ? `${who}回復 ${info.gained} 能量` : `${who}能量已達上限`
+      lines.push(`暗影背刺：${who}猜中「${guess}」，${target}受到 ${info.damage} 點穿透傷害，${refund}。`)
     }
-    if (status.aiGuarantee) {
-      lines.push(`暗影竊取：對手封印了你下回合的「${CARDS[status.aiGuarantee].name}」，且對手必定抽到該牌。`)
-    }
+    else lines.push(`暗影背刺：${who}猜「${guess}」，沒有猜中。`)
   }
+  stabLine('你', '對手', reflect.playerBackstab)
+  stabLine('對手', '你', reflect.aiBackstab)
 
   if (exchange.outcome === 'victory') lines.push('勝負：你獲勝。')
   else if (exchange.outcome === 'defeat') lines.push('勝負：你落敗。')

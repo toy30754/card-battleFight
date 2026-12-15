@@ -61,7 +61,11 @@ test('規則圖解含畫面標註、結算流程，以及沒有回合上限的�
   for (const hero of HERO_LIST) {
     assert.ok(html.includes(hero.name), hero.name)
     assert.ok(html.includes(hero.skillName), hero.skillName)
+    assert.ok(html.includes(hero.costLabel), hero.costLabel)
   }
+  assert.match(html, /暗影背刺/)
+  assert.match(html, /1 能量 · CD 2/)
+  assert.match(html, /猜中造成 2 點穿透傷害/)
   assert.match(html, /data-rules-section="ui"/)
   assert.match(html, /data-rules-section="cards"/)
   assert.match(html, /data-rules-section="flow"/)

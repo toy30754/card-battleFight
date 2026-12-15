@@ -136,7 +136,7 @@ export function catalogUrls() {
 
 /**
  * 介面操作 → 音效。rejected 代表這次動作不被規則允許。
- * deselect 是再點已選的手牌；arm 是影賊第一次指定封印並武裝技能。
+ * deselect 是再點已選的手牌；arm 是影賊第一次指定預測並武裝技能。
  */
 export function uiCue(action, detail = {}) {
   if (PANEL_ACTIONS.has(action)) return 'S08'
@@ -244,11 +244,14 @@ export function resolutionCues(exchange) {
   const reflectSounds = []
   if ((reflect?.toPlayer || 0) > 0) reflectSounds.push('S29')
   if ((reflect?.toAi || 0) > 0) reflectSounds.push('S29')
+  // 暗影背刺在步驟 ④ 生效：施放就播影賊技能聲（猜中或猜錯都播）。
+  if (reflect?.playerBackstab) reflectSounds.push('S25')
+  if (reflect?.aiBackstab) reflectSounds.push('S25')
 
   let statusSounds = []
   if (status?.cancelled) statusSounds = ['S26']
   else {
-    // 一次成功的封印會同時寫入對方的封印與自己的必抽，只算一聲。
+    // 舊封印音效留在狀態步；暗影背刺改在步驟 ④ 播放。
     if (status?.playerGuarantee) statusSounds.push('S25')
     if (status?.aiGuarantee) statusSounds.push('S25')
   }

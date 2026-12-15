@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { CARDS } from '../src/data.js'
-import { blindView, chooseAiAction, decisionProfile, scoreAction, scoreBlind } from '../src/ai.js'
+import { blindView, chooseAiAction, decisionProfile, getThiefGuessMode, scoreAction, scoreBlind, setThiefGuessMode } from '../src/ai.js'
 import { listLegalActions, makeState, validateAction } from '../src/engine.js'
 
 function duel({ turn = 2, player = {}, ai = {} } = {}) {
@@ -144,20 +144,30 @@ test('聖騎士 AI：半血且能量足夠時搭配防禦牌開聖光祝禱', ()
   assert.equal(listLegalActions(full, 'ai').some((action) => action.skill), false)
 })
 
-test('影賊 AI：能量夠時封大防禦；對手高能且自身殘血時改封重擊', () => {
-  const setup = duel({
-    player: { heroId: 'H02', hp: 10, energy: 2 },
+test('影賊 AI：猜牌依公開模型；對手 0 能量時只會猜發呆，隨機模式也只出合法動作', () => {
+  const broke = duel({
+    player: { heroId: 'H02', hp: 10, energy: 0 },
     ai: { heroId: 'H03', hp: 10, energy: 6, hand: ['C01', 'C02', 'C04', 'C05'] },
   })
-  assert.equal(best(setup).action.targetId, 'C03')
-  assert.ok(best(setup).reasons.includes('seal-guard'))
-
-  const danger = duel({
-    player: { heroId: 'H01', hp: 10, energy: 6, skillReadyTurn: 9 },
-    ai: { heroId: 'H03', hp: 4, energy: 6, hand: ['C01', 'C04', 'C05', 'C03'] },
-  })
-  assert.equal(best(danger).action.targetId, 'C02')
-  assert.ok(best(danger).reasons.includes('seal-heavy'))
+  let top = null
+  for (const action of listLegalActions(broke, 'ai')) {
+    if (!action.skill) continue
+    const scored = scoreAction(broke, action)
+    if (!top || scored.score > top.score) top = { action, ...scored }
+  }
+  assert.equal(top.action.targetId, 'C05')
+  assert.equal(getThiefGuessMode(), 'informed')
+  setThiefGuessMode('random')
+  try {
+    for (const r of [0.01, 0.3, 0.6, 0.99]) {
+      const picked = chooseAiAction(broke, () => r)
+      assert.equal(validateAction(broke, 'ai', picked).ok, true)
+      if (picked.skill) assert.ok(['C01', 'C02', 'C03', 'C04', 'C05'].includes(picked.targetId))
+    }
+  } finally {
+    setThiefGuessMode('informed')
+  }
+  assert.throws(() => setThiefGuessMode('peek'))
 })
 
 test('時空法師 AI：減費回合的均衡以高價值牌為主，且不是單一純策略', () => {
@@ -300,7 +310,7 @@ test('只使用技能是合法選項，而且不會蓋過更好的出牌', () =>
     ai: { heroId: 'H03', hp: 8, energy: 2, hand: ['C01', 'C02', 'C03', 'C04'] },
   })
   const seals = listLegalActions(thief, 'ai').filter((action) => action.skill && !action.cardId)
-  assert.deepEqual(seals.map((action) => action.targetId), ['C01', 'C02', 'C03', 'C04'])
+  assert.deepEqual(seals.map((action) => action.targetId), ['C01', 'C02', 'C03', 'C04', 'C05'])
   assert.equal(validateAction(thief, 'ai', chooseAiAction(thief, () => 0.4)).ok, true)
 
   const hidden = duel({

@@ -69,8 +69,12 @@ export const CARDS = {
 
 export const CARD_LIST = ['C01', 'C02', 'C03', 'C04', 'C05'].map((id) => CARDS[id])
 
-/** 影賊可指定的牌：基礎池扣除發呆。 */
-export const SEALABLE_IDS = ['C01', 'C02', 'C03', 'C04']
+/** 影賊【暗影背刺】可猜的牌：五種基礎牌（含發呆）5 選 1。SEALABLE_IDS 是舊名別名。 */
+export const SEALABLE_IDS = ['C01', 'C02', 'C03', 'C04', 'C05']
+export const GUESS_IDS = SEALABLE_IDS
+/** 暗影背刺：猜中時的穿透傷害與回能。 */
+export const BACKSTAB_DAMAGE = 2
+export const BACKSTAB_ENERGY = 1
 
 export const HEROES = {
   H01: {
@@ -110,16 +114,16 @@ export const HEROES = {
     name: '影賊',
     role: '控場讀心',
     triggerType: 'ACTIVE_ENERGY',
-    skillName: '暗影竊取',
-    skillDesc: '指定 1 張基礎牌（不含發呆）：下一回合對手抽不到該牌，且你必定抽到該牌。',
-    energyCost: 2,
+    skillName: '暗影背刺',
+    skillDesc: '預測對手本回合打出的牌（5 選 1，含發呆）。猜中時在攻防之後造成 2 點穿透傷害（無視防禦），並回復 1 能量。猜錯，或對手沒有出牌，則沒有效果。',
+    energyCost: 1,
     hpCost: 0,
-    cooldown: 3,
+    cooldown: 2,
     passiveEvery: 0,
     requiresAttackCard: false,
-    quote: '封你一張，讀你的下一手。',
-    reaction: '原來是影賊…手牌得藏好了。',
-    costLabel: '2 能量 · CD 3',
+    quote: '讀你這一手，從影子裡刺過去。',
+    reaction: '原來是影賊…出牌別被讀到。',
+    costLabel: '1 能量 · CD 2',
   },
   H04: {
     id: 'H04',
