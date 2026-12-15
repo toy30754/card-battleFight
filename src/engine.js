@@ -664,7 +664,8 @@ export function formatExchangeLog(turn, playerHeroId, aiHeroId, exchange) {
   return lines
 }
 
-export function applyActions(state, playerAction, aiAction, rng) {
+export function applyActions(state, playerAction, aiAction, rng, options = {}) {
+  const advance = options.advance !== false
   const exchange = resolveExchange(state, playerAction, aiAction)
   const turn = state.turn
   if (!state.publicHistory) state.publicHistory = []
@@ -684,6 +685,11 @@ export function applyActions(state, playerAction, aiAction, rng) {
   if (exchange.outcome) {
     state.phase = 'gameover'
     state.outcome = exchange.outcome
+    state.turnNotice = ''
+    return { state, exchange, reveal: false, aiAction: exchange.aiAction }
+  }
+
+  if (!advance) {
     state.turnNotice = ''
     return { state, exchange, reveal: false, aiAction: exchange.aiAction }
   }

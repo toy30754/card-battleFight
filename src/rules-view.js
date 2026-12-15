@@ -5,6 +5,15 @@
 import { ART, HERO_RIM } from './art.js'
 import { CARD_LIST, CARDS, HERO_LIST, HEROES, MAX_ENERGY, MAX_HP, START_ENERGY, START_HP } from './data.js'
 import { baseExchangeDelta } from './engine.js'
+import { clockIcon } from './icons.js'
+import {
+  DEFAULT_PRESET_ID,
+  SUDDEN_RESULT_TEXT,
+  TIME_UP_RESULT_TEXT,
+  TIMER_PRESETS,
+  formatClock,
+  presetById,
+} from './timers.js'
 
 const PLAY = {
   C01: '1 費打 1 血，用來試探或收殘血。',
@@ -155,6 +164,24 @@ function deckRows() {
   `
 }
 
+function timerBoard() {
+  const standard = presetById(DEFAULT_PRESET_ID)
+  const options = TIMER_PRESETS.map((preset) => {
+    const on = preset.id === DEFAULT_PRESET_ID
+    return `<div class="preset-option${on ? ' selected' : ''}" data-preset="${preset.id}"><span class="radio" aria-hidden="true"></span><span>${rulesEsc(preset.label)}${on ? '<em>預設</em>' : ''}</span></div>`
+  }).join('')
+  return `
+    <div class="rg-time-board" data-testid="rules-timer-presets">
+      <div class="rg-time-clocks" aria-hidden="true">
+        <div class="turn-clock">回合 ${formatClock(standard.turnSeconds * 1000)}</div>
+        <div class="match-clock">${clockIcon()}<b>${formatClock(standard.matchSeconds * 1000)}</b></div>
+        <div class="sudden-banner"><b>驟死</b><span>血量相同</span></div>
+      </div>
+      <div class="preset-stack">${options}</div>
+    </div>
+  `
+}
+
 export function rulesModalHtml() {
   const mockCards = [CARDS.C01, CARDS.C02, CARDS.C05]
   return `
@@ -170,6 +197,7 @@ export function rulesModalHtml() {
             <button type="button" data-action="rules-jump" data-target="cards">五張牌</button>
             <button type="button" data-action="rules-jump" data-target="flow">流程</button>
             <button type="button" data-action="rules-jump" data-target="matchup">剋制</button>
+            <button type="button" data-action="rules-jump" data-target="time">計時</button>
           </nav>
         </div>
         <div class="rg-body">
@@ -269,10 +297,22 @@ export function rulesModalHtml() {
                     <span class="rg-end-next">下回合 +1 能 · 重抽 4 張</span>
                   </div>
                   <b>回合結束與勝負</b>
-                  <p>手牌清空，下回合重抽 4 張。第 2 回合起，回合開始能量 +1（上限 ${MAX_ENERGY}）。先把對手血量打到 0 就贏。沒有回合上限；雙方同時歸零才算平手。</p>
+                  <p>手牌清空，下回合重抽 4 張。第 2 回合起，回合開始能量 +1（上限 ${MAX_ENERGY}）。先把對手血量打到 0 就贏。沒有回合上限；雙方同時歸零才算平手。選牌另有計時，見「計時」。</p>
                 </div>
               </li>
             </ol>
+          </section>
+
+          <section class="rg-sec" data-rules-section="time" data-testid="rules-time">
+            <h3>計時與驟死</h3>
+            ${timerBoard()}
+            <ul class="rg-legend">
+              ${legendItem('gold', '回合鐘在確認鈕旁。歸零就隨機打出一張付得起的牌，已勾的技能會取消。')}
+              ${legendItem('en', '總時間在上方。只計算你選牌的時間。')}
+              ${legendItem('hp', `${TIME_UP_RESULT_TEXT}。這一手不打。`)}
+              ${legendItem('q', `血量一樣就驟死，再打到分出勝負。${SUDDEN_RESULT_TEXT}。`)}
+            </ul>
+            <p class="rg-note">翻牌結算、第 1 回合揭露身分，以及規則、設定、技能、戰況視窗打開時，兩個計時都暫停。電腦出牌不計時。對局中更改方案，下一局才套用；重新整理後回到預設。</p>
           </section>
 
           <section class="rg-sec" data-rules-section="matchup" data-testid="rules-matchup">
