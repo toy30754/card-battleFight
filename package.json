@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test",
+    "sim": "node scripts/balance-sim.js",
     "build": "node -e \"console.log('靜態網站，無需建置')\""
   }
 }

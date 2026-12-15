@@ -6,19 +6,9 @@ import { CARDS, HEROES } from '../src/data.js'
 import { chooseAction, setWeights, WEIGHTS } from '../src/ai.js'
 import { applyActions, createMatch, listLegalActions } from '../src/engine.js'
 import { chooseBaseline } from './baseline-ai.js'
+import { BENCH_TURN_CAP, mulberry32 } from './rng.js'
 
 const HEROES_IDS = ['H01', 'H02', 'H03', 'H04', 'H05']
-
-function mulberry32(seed) {
-  let a = seed >>> 0
-  return () => {
-    a |= 0
-    a = (a + 0x6d2b79f5) | 0
-    let t = Math.imul(a ^ (a >>> 15), 1 | a)
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
 
 function pick(actions, rng, scoreFn) {
   let best = null
@@ -79,7 +69,7 @@ function playGame(pHero, aHero, pChoose, aChoose, seed) {
   const rng = mulberry32(seed)
   const state = createMatch({ playerHeroId: pHero, aiHeroId: aHero, rng })
   let guard = 0
-  while (state.phase !== 'gameover' && guard < 48) {
+  while (state.phase !== 'gameover' && guard < BENCH_TURN_CAP) {
     guard += 1
     const playerAction = pChoose(state, 'player', rng)
     const aiAction = aChoose(state, 'ai', rng)
