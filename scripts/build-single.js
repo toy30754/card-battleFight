@@ -52,8 +52,8 @@ const html = `<!DOCTYPE html>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>單機回合制卡牌對戰</title>
-    <meta name="description" content="盲局開局的單機回合制卡牌對戰。此檔可離線雙擊開啟。" />
+    <title>暗黑奇幻卡牌對戰</title>
+    <meta name="description" content="5分鐘心理博弈・同時出牌・盲局對決。此檔可離線雙擊開啟。" />
     <link rel="icon" href="${faviconHref}" />
     <style>
 ${css}

@@ -921,6 +921,10 @@ export function mount(root) {
   function selectHtml() {
     return `
       <div class="select-screen">
+        <div class="game-title">
+          <h1>暗黑奇幻卡牌對戰</h1>
+          <p>Dark Fantasy Card Battle</p>
+        </div>
         <p class="lede">進場前選定角色。第 1 回合盲局鎖技能，結算後揭曉身分。重新整理即開新局。</p>
         <div class="hero-grid" data-scroll-anchor="heroes">
           ${HERO_LIST.map((hero) => `
