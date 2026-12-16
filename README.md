@@ -1,4 +1,6 @@
-# 單機回合制卡牌對戰
+# 暗黑奇幻卡牌對戰
+
+Dark Fantasy Card Battle
 
 盲局開局的單機回合制策略卡牌。玩家與電腦各選一名角色，第 1 回合隱藏身分、鎖定主動技能，只用五張基礎牌試探；結算後揭曉身分，第 2 回合起才把角色技能加進讀牌。
 
@@ -58,7 +60,7 @@ node scripts/balance-sim.js --games-per-hero 200 --seed 20261215 --heroes H01,H0
 ```bash
 git init
 git add .
-git commit -m "新增單機回合制卡牌對戰"
+git commit -m "新增暗黑奇幻卡牌對戰"
 git branch -M main
 git remote add origin https://github.com/你的帳號/你的倉庫.git
 git push -u origin main
