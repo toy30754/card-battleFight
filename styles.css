@@ -10,11 +10,13 @@
   --text: #F8FAFC;
   --muted: #94A3B8;
   --sans: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", "Noto Sans CJK TC", "WenQuanYi Micro Hei", sans-serif;
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
   color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
-html, body { margin: 0; min-height: 100%; }
+html, body { margin: 0; min-height: 100%; min-height: 100svh; }
 body {
   font-family: var(--sans);
   color: var(--text);
@@ -29,8 +31,12 @@ button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 
 .phone {
   width: min(393px, 100%);
+  /* 100vh on iOS Safari is the large viewport (toolbars hidden) and paints
+     the hand under the bottom bar. svh stays within the toolbar-shown
+     viewport; --vvh tracks the live visual viewport once JS measures it. */
   height: 100vh;
-  height: 100dvh;
+  height: 100svh;
+  height: var(--vvh, 100svh);
   margin: 0 auto;
   background: var(--bg);
   display: flex;
@@ -527,12 +533,13 @@ button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .guess-actions > button { flex: 1; }
 
 .hand {
-  height: 160px;
+  height: auto;
+  min-height: 160px;
   flex: none;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
-  padding: 24px 16px 8px;
+  padding: 24px 16px calc(8px + var(--sab));
   align-items: end;
 }
 .play-card {
@@ -611,6 +618,7 @@ button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
   display: grid;
   place-items: center;
   padding: 16px;
+  padding-bottom: calc(16px + var(--sab));
 }
 .sheet, .reveal-panel, .result-panel {
   width: 100%;
@@ -1061,9 +1069,70 @@ td.bad { color: #fca5a5; }
 .rg-time-clocks .turn-clock,
 .rg-time-clocks .match-clock { min-height: 28px; }
 
+/* Short visual viewports (iPhone Safari with toolbars, iPhone SE). The arena
+   gives up height first so the hand and the confirm button stay on screen. */
+.is-short .battle .arena {
+  min-height: 0;
+  margin: 4px 12px;
+  padding: 6px 8px;
+}
+.is-short .battle .slot { min-height: 0; }
+.is-short .battle .flip { width: 58px; height: 80px; }
+.is-short .battle .preview { width: 72px; min-height: 0; padding: 2px 4px; }
+.is-short .battle .preview img,
+.is-short .battle .face img { width: 36px; height: 36px; }
+.is-short .battle .foe { height: auto; padding: 6px 10px; }
+.is-short .battle .banner-lines,
+.is-short .battle .passive-note { font-size: 11px; line-height: 1.35; }
+
+.is-tiny .battle .foe,
+.is-tiny .battle .you { padding: 4px 8px; }
+.is-tiny .battle .portrait-btn,
+.is-tiny .battle .avatar { width: 56px; height: 56px; border-radius: 14px; }
+.is-tiny .battle .foe { grid-template-columns: 64px minmax(0, 1fr); }
+.is-tiny .battle .you { min-height: 0; }
+.is-tiny .battle .you-stats { grid-template-columns: 56px minmax(0, 1fr); gap: 6px; }
+.is-tiny .battle .you-actions { gap: 3px; }
+.is-tiny .battle .skill-toggle,
+.is-tiny .battle .gold,
+.is-tiny .battle .solid { min-height: 38px; }
+.is-tiny .battle .turn-clock { min-height: 22px; padding: 0 6px; font-size: 12px; }
+.is-tiny .battle .flip { width: 52px; height: 70px; }
+.is-tiny .battle .hand {
+  min-height: 0;
+  gap: 6px;
+  padding: 10px 8px calc(4px + var(--sab));
+}
+.is-tiny .battle .play-card { height: 88px; padding: 14px 2px 2px; }
+.is-tiny .battle .play-card img { width: 30px; height: 30px; }
+.is-tiny .battle .card-name { font-size: 12px; }
+.is-tiny .battle .stats { font-size: 9px; }
+.is-tiny .battle .play-card.selected { transform: translateY(-8px); }
+
+@media (max-width: 859px) {
+  html, body {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+  .phone {
+    position: fixed;
+    top: var(--vvoff, 0px);
+    left: 50%;
+    transform: translateX(-50%);
+    margin: 0;
+  }
+}
 @media (min-width: 860px) {
   body { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; }
   .phone {
+    position: relative;
+    top: auto;
+    left: auto;
+    transform: none;
     height: min(852px, 100vh);
     height: min(852px, 100dvh);
     border-radius: 28px;

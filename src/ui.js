@@ -115,7 +115,33 @@ function releaseFocus(container) {
   active.blur()
 }
 
+// iOS Safari's layout viewport stays at the large (toolbars-hidden) height,
+// so 100vh/100dvh can leave the hand under the bottom toolbar. Pin the shell
+// to the visual viewport and compact the battle column when that height
+// cannot hold the fixed panels plus a 220px arena.
+function bindVisualViewport() {
+  const root = document.documentElement
+  const apply = () => {
+    const vv = window.visualViewport
+    const height = Math.round(vv?.height || window.innerHeight || 0)
+    const offset = Math.round(vv?.offsetTop || 0)
+    if (height > 0) root.style.setProperty('--vvh', `${height}px`)
+    root.style.setProperty('--vvoff', `${offset}px`)
+    const sat = Number.parseFloat(getComputedStyle(root).getPropertyValue('--sat')) || 0
+    const sab = Number.parseFloat(getComputedStyle(root).getPropertyValue('--sab')) || 0
+    const budget = height - sab - Math.max(0, sat - 8)
+    root.classList.toggle('is-short', height > 0 && budget <= 720)
+    root.classList.toggle('is-tiny', height > 0 && budget <= 600)
+  }
+  apply()
+  window.visualViewport?.addEventListener('resize', apply)
+  window.visualViewport?.addEventListener('scroll', apply)
+  window.addEventListener('resize', apply)
+  window.addEventListener('orientationchange', apply)
+}
+
 export function mount(root) {
+  bindVisualViewport()
   const audio = createAudio()
   let screen = 'select'
   let picked = null

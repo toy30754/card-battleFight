@@ -51,7 +51,7 @@ const html = `<!DOCTYPE html>
 <html lang="zh-Hant">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>單機回合制卡牌對戰</title>
     <meta name="description" content="盲局開局的單機回合制卡牌對戰。此檔可離線雙擊開啟。" />
     <link rel="icon" href="${faviconHref}" />
